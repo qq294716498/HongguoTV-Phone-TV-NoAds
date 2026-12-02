@@ -212,6 +212,8 @@ func TestHongguoV5EmptyUsesVideoTabOnce(t *testing.T) {
 		case "/novel/player/multi_video_model/player/v1":
 			mobileCalls++
 			return sourceFixtureResponse(r, 200, ""), nil
+		case hongguoSingleV5Path:
+			return sourceFixtureResponse(r, 200, ""), nil
 		case hongguoVideoTabPath:
 			tabCalls++
 			if r.Method != http.MethodGet {
@@ -271,7 +273,7 @@ func TestHongguoV5EmptyVideoTabAlsoEmptyFails(t *testing.T) {
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		calls++
 		switch r.URL.Path {
-		case "/novel/player/multi_video_model/player/v1", hongguoVideoTabPath:
+		case "/novel/player/multi_video_model/player/v1", hongguoSingleV5Path, hongguoVideoTabPath:
 			return sourceFixtureResponse(r, 200, ""), nil
 		}
 		t.Fatalf("unexpected path %s", r.URL.Path)
@@ -282,8 +284,7 @@ func TestHongguoV5EmptyVideoTabAlsoEmptyFails(t *testing.T) {
 	if err == nil || !errors.Is(err, errHongguoEmptyResponse) {
 		t.Fatalf("expected empty response error, got %v", err)
 	}
-	// v5 播放模型 + video_tab 的 v5 形态与旧六头形态，共三次。
-	if calls != 3 {
+	if calls != 4 {
 		t.Fatalf("unexpected retries: %d", calls)
 	}
 }
@@ -293,7 +294,7 @@ func TestHongguoVideoTabLegacyShapeAfterV5Empty(t *testing.T) {
 	legacy := 0
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
-		case "/novel/player/multi_video_model/player/v1":
+		case "/novel/player/multi_video_model/player/v1", hongguoSingleV5Path:
 			return sourceFixtureResponse(r, 200, ""), nil
 		case hongguoVideoTabPath:
 			if r.Header.Get("X-Medusa") != "" && r.Header.Get("X-Gorgon") == "" {
@@ -322,7 +323,7 @@ func TestHongguoVideoTabLegacyShapeAfterV5Empty(t *testing.T) {
 func TestHongguoV5VideoTabWrongEpisodeRejected(t *testing.T) {
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
-		case "/novel/player/multi_video_model/player/v1":
+		case "/novel/player/multi_video_model/player/v1", hongguoSingleV5Path:
 			return sourceFixtureResponse(r, 200, ""), nil
 		case hongguoVideoTabPath:
 			return sourceFixtureResponse(r, 200, videoTabFixtureModel("9002")), nil
@@ -340,7 +341,7 @@ func TestHongguoVideoTabTimeoutRetriesSecondHost(t *testing.T) {
 	var hosts []string
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
-		case "/novel/player/multi_video_model/player/v1":
+		case "/novel/player/multi_video_model/player/v1", hongguoSingleV5Path:
 			return sourceFixtureResponse(r, 200, ""), nil
 		case hongguoVideoTabPath:
 			hosts = append(hosts, r.URL.Hostname())
@@ -367,7 +368,7 @@ func TestHongguoPinnedRouteUsesPinnedHostOnly(t *testing.T) {
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		hosts = append(hosts, r.URL.Hostname())
 		switch r.URL.Path {
-		case "/novel/player/multi_video_model/player/v1":
+		case "/novel/player/multi_video_model/player/v1", hongguoSingleV5Path:
 			return sourceFixtureResponse(r, 200, ""), nil
 		case hongguoVideoTabPath:
 			return sourceFixtureResponse(r, 200, videoTabFixtureModel("9001")), nil

@@ -6,8 +6,8 @@ import 'package:flutter/services.dart';
 
 export 'app_build.dart';
 
-const appVersion = '0.1.61';
-const windowsBuildNumber = 106;
+const appVersion = '0.1.62';
+const windowsBuildNumber = 107;
 
 ThemeData televisionTheme(ThemeData theme) {
   final colors = theme.colorScheme;

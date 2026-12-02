@@ -65,12 +65,9 @@ jobs:
           安装包文件名沿用 HongguoTV- 前缀，是为了让已安装的旧版本能通过应用内「检查更新」直接升级；应用内名称与图标均为「果子乐」。
 
           本次更新：
-          - 修复全端弹幕字号与弹幕密度设置不生效问题
-          - 修复手机播放时点击屏幕中心偶发无法唤起控制菜单的问题
-          - 新增应用内多 GitHub 镜像更新加速与线路切换（支持自动竞速及固定镜像，仍执行字节数、SHA-256 与签名校验）
-          - 跟进上游红果播放源（0.16.27）：自动线路支持双节点超时重试，新增「自动 / B / HL / LF」播放线路设置及播放中热切（保留当前进度）
-          - 同步上游 yeguo / huangguoai 站源域名与备用节点
-          - 优化整体 UI 排版、筛选标签、底部导航与设置页布局
+          - 修复红果短剧再次无法播放的问题：接入单集 v5 播放接口（/novel/player/video_model/v1/），移植真实 X-Argus（Simon-128/256 + AES-128-CBC）与 X-Ladon（Speck-128/256）+ X-Gorgon 联合签名，兼容嵌套 video_model（对象/字符串/Base64）与直接返回 video_list（数组/映射）两种响应形态
+          - 保留 multi_video_model/player/v1 → 单集 v5 → video_tab（自动双节点超时重试）多级回退，支持「自动 / B / HL / LF」线路切换
+          - 包含 0.1.61 全部改进：弹幕字号/密度修复、手机中心点击唤起控制栏修复、多 GitHub 镜像更新加速与 UI 排版优化
 
           源码提交：${head_sha}
           CI：https://github.com/${{ github.repository }}/actions/runs/${{ inputs.android_run_id }}
@@ -126,12 +123,9 @@ jobs:
           cat > notes.md <<EOF
           ## 本版变化（${version}）
 
-          - 修复 Windows 应用内更新安装卡住与完成后缓存/临时目录未彻底清理的问题（优化 ZIP 解压 I/O、校验移出主线程、延长文件替换等待窗口、完善残留清理）
-          - 新增应用内多 GitHub 镜像更新加速与线路切换（支持自动竞速及固定镜像，并支持 jsDelivr 加速 Windows 更新清单）
-          - 修复全端弹幕字号与弹幕密度设置不生效问题
-          - 跟进上游红果播放源（0.16.27）：自动线路支持双节点超时重试，新增「自动 / B / HL / LF」播放线路设置及播放中热切（保留当前进度）
-          - 同步上游 yeguo / huangguoai 站源域名与备用节点
-          - 优化整体 UI 排版、筛选标签与设置页布局
+          - 修复红果短剧再次无法播放的问题：接入单集 v5 播放接口（/novel/player/video_model/v1/），移植真实 X-Argus（Simon-128/256 + AES-128-CBC）与 X-Ladon（Speck-128/256）+ X-Gorgon 联合签名，兼容嵌套 video_model 与直接返回 video_list 响应
+          - 保留 multi_video_model/player/v1 → 单集 v5 → video_tab（自动双节点超时重试）多级回退
+          - 包含 0.1.61 全部改进：Windows 应用内更新安装卡死与残留清理修复、多 GitHub 镜像加速、弹幕字号/密度修复与 UI 优化
 
           ## 安装说明
 

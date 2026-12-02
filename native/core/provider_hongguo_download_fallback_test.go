@@ -17,6 +17,8 @@ func TestHongguoDownloadEmptyResponseUsesVideoTabFallback(t *testing.T) {
 		case "/novel/player/multi_video_model/player/v1":
 			mobileCalls++
 			return sourceFixtureResponse(r, 200, ""), nil
+		case hongguoSingleV5Path:
+			return sourceFixtureResponse(r, 200, ""), nil
 		case hongguoVideoTabPath:
 			tabCalls++
 			return sourceFixtureResponse(r, 200, videoTabFixtureModel("9001")), nil

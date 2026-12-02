@@ -58,6 +58,18 @@ func (d *Downloader) resolveHongguoMobileMedia(ctx context.Context, videoID stri
 	if !errors.Is(err, errHongguoEmptyResponse) || ctx.Err() != nil || passive {
 		return providerMedia{}, err
 	}
+	singleMedia, singleErr := d.fetchHongguoSingleV5Model(ctx, videoID)
+	if singleErr == nil {
+		d.recordDiagnostic(diagnosticEvent{
+			Event: "hongguo.single_v5_fallback", Level: "warning", Source: sourceHongguo,
+			Host: hongguoPinnedHost(hongguoRouteFromContext(ctx)), Attempt: 1,
+			Message: "v5 播放模型空响应，已用单集 v5 接口取回同一集片源",
+		})
+		return singleMedia, nil
+	}
+	if !errors.Is(singleErr, errHongguoEmptyResponse) || ctx.Err() != nil {
+		return providerMedia{}, errors.Join(err, singleErr)
+	}
 	model, tabHost, tabErr := d.fetchHongguoVideoTabModelWithHost(ctx, videoID)
 	if tabErr != nil {
 		if tabHost == "" {
@@ -68,7 +80,7 @@ func (d *Downloader) resolveHongguoMobileMedia(ctx context.Context, videoID stri
 			Host: tabHost, Attempt: 1,
 			Message: "v5 播放模型空响应，video_tab 回退仍失败：" + fmt.Sprint(publicError(tabErr)),
 		})
-		return providerMedia{}, errors.Join(err, tabErr)
+		return providerMedia{}, errors.Join(err, singleErr, tabErr)
 	}
 	fallback, fallbackErr := d.resolveHongguoModelMedia(ctx, model)
 	if fallbackErr != nil {
