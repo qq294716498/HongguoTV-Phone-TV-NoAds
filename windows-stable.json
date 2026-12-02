@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "release": {
-    "tag_name": "windows-v0.1.61-106",
+    "tag_name": "windows-v0.1.62-107",
     "draft": false,
     "prerelease": false,
-    "body": "## 本版变化（0.1.61+106）\n\n- 修复 Windows 应用内更新安装卡住与完成后缓存/临时目录未彻底清理的问题（优化 ZIP 解压 I/O、校验移出主线程、延长文件替换等待窗口、完善残留清理）\n- 新增应用内多 GitHub 镜像更新加速与线路切换（支持自动竞速及固定镜像，并支持 jsDelivr 加速 Windows 更新清单）\n- 修复全端弹幕字号与弹幕密度设置不生效问题\n- 跟进上游红果播放源（0.16.27）：自动线路支持双节点超时重试，新增「自动 / B / HL / LF」播放线路设置及播放中热切（保留当前进度）\n- 同步上游 yeguo / huangguoai 站源域名与备用节点\n- 优化整体 UI 排版、筛选标签与设置页布局\n\n## 安装说明\n\n解压后运行 `HongguoTV.exe`。可覆盖旧版本，配置、观看历史与设备身份均保留。\n\n未做代码签名，首次运行如遇 SmartScreen 提示请选择「更多信息 → 仍要运行」。\n\n源码提交：f0926b4238bb9b1c811c837f0616062c2907b796\nCI：https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/actions/runs/46807701845\n校验：SHA256SUMS.txt\n",
+    "body": "## 本版变化（0.1.62+107）\n\n- 修复红果短剧再次无法播放的问题：接入单集 v5 播放接口（/novel/player/video_model/v1/），移植真实 X-Argus（Simon-128/256 + AES-128-CBC）与 X-Ladon（Speck-128/256）+ X-Gorgon 联合签名，兼容嵌套 video_model 与直接返回 video_list 响应\n- 保留 multi_video_model/player/v1 → 单集 v5 → video_tab（自动双节点超时重试）多级回退\n- 包含 0.1.61 全部改进：Windows 应用内更新安装卡死与残留清理修复、多 GitHub 镜像加速、弹幕字号/密度修复与 UI 优化\n\n## 安装说明\n\n解压后运行 `HongguoTV.exe`。可覆盖旧版本，配置、观看历史与设备身份均保留。\n\n未做代码签名，首次运行如遇 SmartScreen 提示请选择「更多信息 → 仍要运行」。\n\n源码提交：5dfa9971d38a6d177026ca5e23a69fd32009a79d\nCI：https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/actions/runs/46858012729\n校验：SHA256SUMS.txt\n",
     "assets": [
       {
-        "name": "HongguoTV-0.1.61-windows-x64.zip",
-        "size": 99343886,
-        "digest": "sha256:bdc8231bb3a4424afb7092e6825df1242dc1105eddec6a22faa1d8062f70bb72",
+        "name": "HongguoTV-0.1.62-windows-x64.zip",
+        "size": 99357461,
+        "digest": "sha256:60ca16b41d17637161df59a66cd67bb7ad5e190285b1135dfe54e45111fda39e",
         "state": "uploaded",
-        "browser_download_url": "https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/releases/download/windows-v0.1.61-106/HongguoTV-0.1.61-windows-x64.zip"
+        "browser_download_url": "https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/releases/download/windows-v0.1.62-107/HongguoTV-0.1.62-windows-x64.zip"
       }
     ]
   }
