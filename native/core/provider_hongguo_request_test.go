@@ -73,13 +73,14 @@ func TestHongguoEpisodeContentTypeSurvivesDetailAndSerialization(t *testing.T) {
 }
 
 func TestHongguoPlaybackRoutesUseMobileV5ForAllContentTypes(t *testing.T) {
+	singleModel := `{"code":0,"data":{"video_list":[{"main_url":"https://media.example.test/test.mp4","video_meta":{"definition":"720p","codec_type":"h264"}}]}}`
 	for _, contentType := range []int{1, 1004, 1007, 0, -1} {
 		t.Run(fmt.Sprint(contentType), func(t *testing.T) {
 			d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
-				if r.URL.Path != "/novel/player/multi_video_model/player/v1" {
+				if r.URL.Path != hongguoSingleV5Path {
 					t.Fatal("wrong production route")
 				}
-				return sourceFixtureResponse(r, 200, mobileFixtureModel("9001", true, false)), nil
+				return sourceFixtureResponse(r, 200, singleModel), nil
 			})
 			media, err := d.resolveHongguoMedia(context.Background(), Task{DramaID: providerDramaID(sourceHongguo, "12345"), Chapter: Chapter{VideoURL: "hongguo-cenc://9001", ContentType: contentType}})
 			if err != nil || media.Quality != 720 {
@@ -130,7 +131,7 @@ func TestHongguoPlaybackHTTPBackoffSurvivesFallback(t *testing.T) {
 			calls := 0
 			d := sourceFixtureDownloader(t, func(request *http.Request) (*http.Response, error) {
 				calls++
-				if request.URL.Path != "/novel/player/multi_video_model/player/v1" {
+				if request.URL.Path != hongguoSingleV5Path {
 					if status == http.StatusTooManyRequests {
 						t.Fatalf("429 issued another route: %s", request.URL)
 					}
@@ -159,7 +160,7 @@ func TestHongguoV5SlowRequestHonorsCallerBudget(t *testing.T) {
 	calls := 0
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.Path != "/novel/player/multi_video_model/player/v1" {
+		if r.URL.Path != hongguoSingleV5Path {
 			t.Fatal("unexpected fallback")
 		}
 		<-r.Context().Done()
@@ -178,7 +179,7 @@ func TestHongguoV5ForbiddenStopsProductionRoute(t *testing.T) {
 	calls := 0
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.Path != "/novel/player/multi_video_model/player/v1" {
+		if r.URL.Path != hongguoSingleV5Path {
 			t.Fatal("fallback after rejection")
 		}
 		return sourceFixtureResponse(r, 403, "{}"), nil

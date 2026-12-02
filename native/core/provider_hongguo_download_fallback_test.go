@@ -46,7 +46,7 @@ func TestHongguoBackgroundPrefetchSkipsVideoTab(t *testing.T) {
 	mobileCalls, tabCalls := 0, 0
 	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
-		case "/novel/player/multi_video_model/player/v1":
+		case hongguoSingleV5Path:
 			mobileCalls++
 			return sourceFixtureResponse(r, 200, ""), nil
 		case hongguoVideoTabPath:

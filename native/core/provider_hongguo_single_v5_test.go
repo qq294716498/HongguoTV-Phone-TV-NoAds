@@ -35,7 +35,7 @@ func TestHongguoSinglePlayerArgusAndLadonFormat(t *testing.T) {
 	}
 }
 
-func TestHongguoSingleV5FallbackSupportsNestedAndDirectModels(t *testing.T) {
+func TestHongguoSingleV5PrimarySupportsNestedAndDirectModels(t *testing.T) {
 	directArray := `{"code":0,"data":{"video_list":[{"definition":"720p","vwidth":720,"vheight":1280,"bitrate":900000,"codec_type":"h264","main_url":"aHR0cHM6Ly9tZWRpYS5leGFtcGxlLnRlc3Qvc2luZ2xlLm1wNA=="}]}}`
 	directMap := `{"code":0,"data":{"video_list":{"video_1":{"definition":"720p","vwidth":720,"vheight":1280,"bitrate":900000,"codec_type":"h264","main_url":"aHR0cHM6Ly9tZWRpYS5leGFtcGxlLnRlc3Qvc2luZ2xlLm1wNA=="}}}}`
 	nestedModel := `{"video_list":{"video_1":{"definition":"720p","vwidth":720,"vheight":1280,"bitrate":900000,"codec_type":"h264","main_url":"aHR0cHM6Ly9tZWRpYS5leGFtcGxlLnRlc3Qvc2luZ2xlLm1wNA=="}}}`
@@ -49,32 +49,56 @@ func TestHongguoSingleV5FallbackSupportsNestedAndDirectModels(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			singleCalls := 0
 			d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/novel/player/multi_video_model/player/v1":
-					return sourceFixtureResponse(r, 200, ""), nil
-				case hongguoSingleV5Path:
-					singleCalls++
-					for _, header := range []string{"X-Khronos", "X-Helios", "X-Medusa", "X-Gorgon", "X-Argus", "X-Ladon", "X-Ss-Stub"} {
-						if r.Header.Get(header) == "" {
-							t.Fatalf("missing header %s", header)
-						}
-					}
-					if r.Header.Get("X-Xs-From-Web") != "0" {
-						t.Fatalf("unexpected X-Xs-From-Web=%q", r.Header.Get("X-Xs-From-Web"))
-					}
-					return sourceFixtureResponse(r, 200, body), nil
+				if r.URL.Path != hongguoSingleV5Path {
+					t.Fatalf("expected primary single v5 path, got %s", r.URL.Path)
 				}
-				t.Fatalf("unexpected path %s", r.URL.Path)
-				return nil, nil
+				singleCalls++
+				for _, header := range []string{"X-Khronos", "X-Helios", "X-Medusa", "X-Gorgon", "X-Argus", "X-Ladon", "X-Ss-Stub"} {
+					if r.Header.Get(header) == "" {
+						t.Fatalf("missing header %s", header)
+					}
+				}
+				if r.Header.Get("X-Xs-From-Web") != "0" {
+					t.Fatalf("unexpected X-Xs-From-Web=%q", r.Header.Get("X-Xs-From-Web"))
+				}
+				return sourceFixtureResponse(r, 200, body), nil
 			})
 			searchFixtureIdentity(d)
 			media, err := d.resolveHongguoMobileMedia(context.Background(), "9001")
 			if err != nil {
-				t.Fatalf("single v5 fallback failed: %v", err)
+				t.Fatalf("single v5 primary failed: %v", err)
 			}
 			if media.URL != "https://media.example.test/single.mp4" || singleCalls != 1 {
 				t.Fatalf("unexpected result url=%q calls=%d", media.URL, singleCalls)
 			}
 		})
+	}
+}
+
+func TestHongguoNextEpisodePreloadUsesFallbackRoutes(t *testing.T) {
+	var paths []string
+	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
+		paths = append(paths, r.URL.Path)
+		switch r.URL.Path {
+		case hongguoSingleV5Path, "/novel/player/multi_video_model/player/v1":
+			return sourceFixtureResponse(r, 200, ""), nil
+		case hongguoVideoTabPath:
+			return sourceFixtureResponse(r, 200, videoTabFixtureModel("9001")), nil
+		}
+		t.Fatalf("unexpected path %s", r.URL.Path)
+		return nil, nil
+	})
+	searchFixtureIdentity(d)
+	ctx := context.WithValue(context.Background(), backgroundCatalogKey{}, true)
+	ctx = context.WithValue(ctx, nativePreloadKey{}, true)
+	media, err := d.resolveHongguoMobileMedia(ctx, "9001")
+	if err != nil {
+		t.Fatalf("next-episode preload should fall back on empty response: %v", err)
+	}
+	if media.URL != "https://media.example.test/test.mp4" {
+		t.Fatalf("unexpected preload url %q", media.URL)
+	}
+	if len(paths) != 3 || paths[0] != hongguoSingleV5Path || paths[1] != "/novel/player/multi_video_model/player/v1" || paths[2] != hongguoVideoTabPath {
+		t.Fatalf("unexpected preload route order: %v", paths)
 	}
 }

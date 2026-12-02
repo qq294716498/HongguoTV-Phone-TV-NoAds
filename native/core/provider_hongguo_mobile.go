@@ -44,31 +44,34 @@ func (d *Downloader) resolveHongguoMobileMedia(ctx context.Context, videoID stri
 	// 返回空正文时播放能靠回退取流、下载却直接失败。
 	background, _ := ctx.Value(backgroundCatalogKey{}).(bool)
 	download, _ := ctx.Value(hongguoDownloadKey{}).(bool)
-	passive := background && !download
+	preload, _ := ctx.Value(nativePreloadKey{}).(bool)
+	passive := background && !download && !preload
 	budget := 8 * time.Second
 	if passive {
 		budget = 2 * time.Second
+	} else if preload {
+		budget = 6 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	media, err := d.fetchHongguoMobileModel(ctx, videoID)
+	media, err := d.fetchHongguoSingleV5Model(ctx, videoID)
 	if err == nil {
 		return media, nil
 	}
 	if !errors.Is(err, errHongguoEmptyResponse) || ctx.Err() != nil || passive {
 		return providerMedia{}, err
 	}
-	singleMedia, singleErr := d.fetchHongguoSingleV5Model(ctx, videoID)
-	if singleErr == nil {
+	mobileMedia, mobileErr := d.fetchHongguoMobileModel(ctx, videoID)
+	if mobileErr == nil {
 		d.recordDiagnostic(diagnosticEvent{
-			Event: "hongguo.single_v5_fallback", Level: "warning", Source: sourceHongguo,
+			Event: "hongguo.mobile_v5_fallback", Level: "warning", Source: sourceHongguo,
 			Host: hongguoPinnedHost(hongguoRouteFromContext(ctx)), Attempt: 1,
-			Message: "v5 播放模型空响应，已用单集 v5 接口取回同一集片源",
+			Message: "单集 v5 播放模型空响应，已用 multi_video_model 取回同一集片源",
 		})
-		return singleMedia, nil
+		return mobileMedia, nil
 	}
-	if !errors.Is(singleErr, errHongguoEmptyResponse) || ctx.Err() != nil {
-		return providerMedia{}, errors.Join(err, singleErr)
+	if !errors.Is(mobileErr, errHongguoEmptyResponse) || ctx.Err() != nil {
+		return providerMedia{}, errors.Join(err, mobileErr)
 	}
 	model, tabHost, tabErr := d.fetchHongguoVideoTabModelWithHost(ctx, videoID)
 	if tabErr != nil {
@@ -80,7 +83,7 @@ func (d *Downloader) resolveHongguoMobileMedia(ctx context.Context, videoID stri
 			Host: tabHost, Attempt: 1,
 			Message: "v5 播放模型空响应，video_tab 回退仍失败：" + fmt.Sprint(publicError(tabErr)),
 		})
-		return providerMedia{}, errors.Join(err, singleErr, tabErr)
+		return providerMedia{}, errors.Join(err, mobileErr, tabErr)
 	}
 	fallback, fallbackErr := d.resolveHongguoModelMedia(ctx, model)
 	if fallbackErr != nil {

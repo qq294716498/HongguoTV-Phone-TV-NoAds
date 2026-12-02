@@ -139,7 +139,7 @@ func TestHongguoV5ProductionRouteAndCompressedSignature(t *testing.T) {
 			})
 			searchFixtureIdentity(d)
 			for range 2 {
-				media, err := d.resolveHongguoMedia(context.Background(), Task{DramaID: providerDramaID(sourceHongguo, "123"), Chapter: Chapter{VideoURL: "hongguo-cenc://9001"}})
+				media, err := d.fetchHongguoMobileModel(context.Background(), "9001")
 				if err != nil || media.URL != "https://media.example.test/test.mp4" {
 					t.Fatalf("production route: %v", err)
 				}
@@ -168,7 +168,7 @@ func TestHongguoV5FailureDoesNotRotateOrUseLegacy(t *testing.T) {
 			calls := 0
 			d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
 				calls++
-				if r.URL.Path != "/novel/player/multi_video_model/player/v1" {
+				if r.URL.Path != hongguoSingleV5Path {
 					t.Fatal("legacy or registration fallback")
 				}
 				response := sourceFixtureResponse(r, tc.status, tc.body)
