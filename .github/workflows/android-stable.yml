@@ -10,6 +10,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_checks:
+        description: Skip checks job when already verified on this commit
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ env:
 
 jobs:
   checks:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_checks) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -78,6 +84,7 @@ jobs:
 
   android:
     needs: [checks]
+    if: ${{ always() && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
