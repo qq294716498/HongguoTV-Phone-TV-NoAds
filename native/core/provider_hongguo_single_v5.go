@@ -154,7 +154,7 @@ func hongguoSinglePlayerArgus(query string, body []byte, timestamp uint32, devic
 }
 
 func signHongguoSingleV5Request(request *http.Request, body []byte, now time.Time, deviceID string) error {
-	if err := signHongguoMobileRequest(request, body, now); err != nil {
+	if err := signHongguoMobileCleanRequest(request, body, now); err != nil {
 		return err
 	}
 	var nonce [11]byte
@@ -174,7 +174,7 @@ func signHongguoSingleV5Request(request *http.Request, body []byte, now time.Tim
 	}
 	request.Header.Set("X-Ss-Req-Ticket", ticket)
 	request.Header.Set("X-Xs-From-Web", "0")
-	request.Header.Set("X-Gorgon", hgXGorgon(rawQuery, body, timestamp, hgRandInt(65536)))
+	request.Header.Set("X-Gorgon", hgXGorgonWithFlags(rawQuery, body, timestamp, hgRandInt(65536), [2]byte{0, 0}, 0x040a0300))
 	request.Header.Set("X-Argus", hongguoSinglePlayerArgus(rawQuery, body, timestamp, deviceID, parsedQuery.Get("iid"), versionName, hgRandUint32()))
 	request.Header.Set("X-Ladon", hongguoSinglePlayerLadon(timestamp, nonce[2:6]))
 	return nil

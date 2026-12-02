@@ -159,7 +159,7 @@ func (d *Downloader) fetchHongguoMobileModel(ctx context.Context, videoID string
 		now := time.Now()
 		query.Set("_rticket", strconv.FormatInt(now.UnixMilli(), 10))
 		prepared.URL.RawQuery = query.Encode()
-		signingErr = signHongguoMobileRequest(prepared, body, now)
+		signingErr = signHongguoMobileCleanRequest(prepared, body, now)
 		if signingErr != nil {
 			cancel()
 		}

@@ -131,6 +131,10 @@ func hgSecDeviceToken(nonce string) string {
 }
 
 func hgV5Medusa(rawURL string, body []byte, ts uint32, deviceID string, ctx hgMedusaContext, nonce, packedRand uint32) string {
+	return hgV5MedusaWithFlags(rawURL, body, ts, deviceID, ctx, nonce, packedRand, hgUnhex("4480000000000000"))
+}
+
+func hgV5MedusaWithFlags(rawURL string, body []byte, ts uint32, deviceID string, ctx hgMedusaContext, nonce, packedRand uint32, flags []byte) string {
 	queryText := hgQueryOf(rawURL)
 	query := hgSM3([]byte(queryText))
 	// 版本、系统、机型、渠道必须与本次请求的 query 一致：服务端会核对 medusa 明文
@@ -142,8 +146,9 @@ func hgV5Medusa(rawURL string, body []byte, ts uint32, deviceID string, ctx hgMe
 	channel := hgParamOf(queryText, "channel", "vivo_8662_64")
 	brand := hgParamOf(queryText, "device_brand", "HONOR")
 	f13 := hgV5Hash(query, hgMD5(body), ts)
-	// flags 全零会被判定为「低质量设备」，官方 v04.10.03 是 0x4480…。
-	flags := hgUnhex("4480000000000000")
+	if len(flags) != 8 {
+		flags = make([]byte, 8)
+	}
 	secToken := hgSecDeviceToken(ctx.Nonce)
 	// deviceInfo 必须补齐官方 38 字段形态。缺 resolution/dpi/os_api 这类画像分量时
 	// 服务端不报错，直接回 HTTP 200 + 0 字节正文，客户端表现为「验签通过但无片源」。
@@ -185,7 +190,7 @@ func hgV5Medusa(rawURL string, body []byte, ts uint32, deviceID string, ctx hgMe
 		hgProtoField{23, env, "message"}, hgProtoField{24, `{"cmr":16777216,"cmr2":16777216,"un_h":11,"vpn":0,"kd":0,"dyn":"","do":1,"tk":true}`, ""},
 	)
 	hash, seed := hgKeyHash(hgV5SignKey, nonce)
-	transformed := append(flags, hgXmxor(message, hash)...)
+	transformed := append(append([]byte(nil), flags...), hgXmxor(message, hash)...)
 	for i, j := 0, len(transformed)-1; i < j; i, j = i+1, j-1 {
 		transformed[i], transformed[j] = transformed[j], transformed[i]
 	}
@@ -206,6 +211,14 @@ func hgV5Medusa(rawURL string, body []byte, ts uint32, deviceID string, ctx hgMe
 }
 
 func signHongguoMobileRequest(request *http.Request, body []byte, now time.Time) error {
+	return signHongguoMobileRequestWithFlags(request, body, now, hgUnhex("4480000000000000"))
+}
+
+func signHongguoMobileCleanRequest(request *http.Request, body []byte, now time.Time) error {
+	return signHongguoMobileRequestWithFlags(request, body, now, make([]byte, 8))
+}
+
+func signHongguoMobileRequestWithFlags(request *http.Request, body []byte, now time.Time, flags []byte) error {
 	ts := uint32(now.Unix())
 	for i := 0; i < 1024; i++ {
 		query := hgSM3([]byte(request.URL.RawQuery))
@@ -213,7 +226,7 @@ func signHongguoMobileRequest(request *http.Request, body []byte, now time.Time)
 		if iv&15 == 12 {
 			request.Header.Set("X-Khronos", strconv.FormatUint(uint64(ts), 10))
 			request.Header.Set("X-Helios", hgHeliosLicense(ts, hgRandUint32(), "646637794"))
-			request.Header.Set("X-Medusa", hgV5Medusa(request.URL.String(), body, ts, request.URL.Query().Get("device_id"), hgNewMedusaContext(), hgRandUint32(), hgRandUint32()))
+			request.Header.Set("X-Medusa", hgV5MedusaWithFlags(request.URL.String(), body, ts, request.URL.Query().Get("device_id"), hgNewMedusaContext(), hgRandUint32(), hgRandUint32(), flags))
 			return nil
 		}
 		next, ok := hgBumpTicket(request.URL.RawQuery)

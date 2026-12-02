@@ -284,7 +284,7 @@ func TestHongguoV5EmptyVideoTabAlsoEmptyFails(t *testing.T) {
 	if err == nil || !errors.Is(err, errHongguoEmptyResponse) {
 		t.Fatalf("expected empty response error, got %v", err)
 	}
-	if calls != 4 {
+	if calls != 6 {
 		t.Fatalf("unexpected retries: %d", calls)
 	}
 }

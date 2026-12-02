@@ -633,6 +633,10 @@ func hgRC4Gorgon(data, key []byte) []byte {
 }
 
 func hgXGorgon(query string, body []byte, timestamp uint32, random int) string {
+	return hgXGorgonWithFlags(query, body, timestamp, random, [2]byte{0x40, 0x01}, 67503104)
+}
+
+func hgXGorgonWithFlags(query string, body []byte, timestamp uint32, random int, flags [2]byte, sdkCode uint32) string {
 	queryHash := hgMD5([]byte(query))
 	input := make([]byte, 0, 20)
 	input = append(input, queryHash[0:4]...)
@@ -643,9 +647,9 @@ func hgXGorgon(query string, body []byte, timestamp uint32, random int) string {
 		input = append(input, 0, 0, 0, 0)
 	}
 	input = append(input, 0, 0, 0, 0)
-	input = append(input, hgLe32(67503104)...)
+	input = append(input, hgLe32(sdkCode)...)
 	input = append(input, hgBe32(timestamp)...)
-	key := []byte{0x4a, 0x40, 0x16, byte(random>>8) & 255, 0x47, 0x6c, 0x01, byte(random) & 255}
+	key := []byte{0x4a, flags[0], 0x16, byte(random>>8) & 255, 0x47, 0x6c, flags[1], byte(random) & 255}
 	out := hgRC4Gorgon(input, key)
 	for i := range out {
 		value := hgRotl8(out[i])
@@ -655,7 +659,7 @@ func hgXGorgon(query string, body []byte, timestamp uint32, random int) string {
 		}
 		out[i] = ^hgReverse8(next^value) ^ 20
 	}
-	signature := append(hgUnhex("8404"), byte(random)&255, byte(random>>8)&255, 0x40, 0x01)
+	signature := append(hgUnhex("8404"), byte(random)&255, byte(random>>8)&255, flags[0], flags[1])
 	return hgHex(append(signature, out...))
 }
 

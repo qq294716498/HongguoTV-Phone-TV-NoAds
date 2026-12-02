@@ -158,7 +158,7 @@ func (downloader *Downloader) fetchHongguoVideoTabModelWithHost(ctx context.Cont
 	if firstErr == nil {
 		return model, firstHost, nil
 	}
-	if !isHongguoTimeoutError(firstErr) || ctx.Err() != nil {
+	if (!isHongguoTimeoutError(firstErr) && !errors.Is(firstErr, errHongguoEmptyResponse)) || ctx.Err() != nil {
 		return nil, firstHost, firstErr
 	}
 	alternateHost := hongguoVideoTabHosts[1]
@@ -214,7 +214,7 @@ func (downloader *Downloader) fetchHongguoVideoTabProfile(ctx context.Context, i
 		now := time.Now()
 		if v5 {
 			// v5 验签自身会把 _rticket 抖动到目标分支，并只写三个验签头。
-			signingErr = signHongguoMobileRequest(prepared, nil, now)
+			signingErr = signHongguoMobileCleanRequest(prepared, nil, now)
 			return
 		}
 		khronos := uint32(now.Unix())
