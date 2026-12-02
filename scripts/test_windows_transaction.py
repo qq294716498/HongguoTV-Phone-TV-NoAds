@@ -217,7 +217,7 @@ def transaction(base, fixtures, mode, real=False):
                     phase = json.loads(phase_file.read_text(encoding='utf-8'))
                     assert phase['phase'] == 'acknowledged' and phase['nonce'] == nonce, phase
                 receipt = tx / 'cleanup-receipt.json'
-                wait_for(lambda: receipt.exists() and json.loads(receipt.read_text(encoding='utf-8'))['phase'] == 'finalizing', seconds=40)
+                wait_for(lambda: receipt.exists() and json.loads(receipt.read_text(encoding='utf-8'))['phase'] == 'finalizing' and not plan.exists(), seconds=40)
                 assert not backup.exists() and not stage.exists() and not cached_package.exists()
                 assert not (tx / 'HongguoTV-updater.exe').exists()
                 assert not plan.exists() and (tx / 'old-files.tsv').exists()
