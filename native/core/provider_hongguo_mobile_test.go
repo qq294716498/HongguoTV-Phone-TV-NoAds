@@ -336,6 +336,58 @@ func TestHongguoV5VideoTabWrongEpisodeRejected(t *testing.T) {
 	}
 }
 
+func TestHongguoVideoTabTimeoutRetriesSecondHost(t *testing.T) {
+	var hosts []string
+	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/novel/player/multi_video_model/player/v1":
+			return sourceFixtureResponse(r, 200, ""), nil
+		case hongguoVideoTabPath:
+			hosts = append(hosts, r.URL.Hostname())
+			if r.URL.Hostname() == hongguoVideoTabHosts[0] {
+				return nil, context.DeadlineExceeded
+			}
+			return sourceFixtureResponse(r, 200, videoTabFixtureModel("9001")), nil
+		}
+		t.Fatalf("unexpected path %s", r.URL.Path)
+		return nil, fmt.Errorf("unexpected")
+	})
+	searchFixtureIdentity(d)
+	media, err := d.resolveHongguoMobileMedia(context.Background(), "9001")
+	if err != nil || media.URL != "https://media.example.test/test.mp4" {
+		t.Fatalf("expected second host retry to succeed, got media=%+v err=%v", media, err)
+	}
+	if len(hosts) != 2 || hosts[0] != hongguoVideoTabHosts[0] || hosts[1] != hongguoVideoTabHosts[1] {
+		t.Fatalf("unexpected video_tab hosts sequence: %v", hosts)
+	}
+}
+
+func TestHongguoPinnedRouteUsesPinnedHostOnly(t *testing.T) {
+	var hosts []string
+	d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
+		hosts = append(hosts, r.URL.Hostname())
+		switch r.URL.Path {
+		case "/novel/player/multi_video_model/player/v1":
+			return sourceFixtureResponse(r, 200, ""), nil
+		case hongguoVideoTabPath:
+			return sourceFixtureResponse(r, 200, videoTabFixtureModel("9001")), nil
+		}
+		t.Fatalf("unexpected path %s", r.URL.Path)
+		return nil, fmt.Errorf("unexpected")
+	})
+	searchFixtureIdentity(d)
+	ctx := context.WithValue(context.Background(), hongguoPlaybackRouteKey{}, hongguoRouteLF)
+	media, err := d.resolveHongguoMobileMedia(ctx, "9001")
+	if err != nil || media.URL != "https://media.example.test/test.mp4" {
+		t.Fatalf("pinned route resolve failed: media=%+v err=%v", media, err)
+	}
+	for _, host := range hosts {
+		if host != hongguoVideoTabHosts[2] {
+			t.Fatalf("pinned LF route hit unexpected host %s (all: %v)", host, hosts)
+		}
+	}
+}
+
 func TestLiveHongguoV5Metadata(t *testing.T) {
 	if os.Getenv("HG_MOBILE_V5_LIVE") != "1" {
 		t.Skip("explicit v5 metadata acceptance")

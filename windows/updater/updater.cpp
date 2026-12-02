@@ -138,14 +138,21 @@ std::string Hash(const fs::path& path) {
   const NTSTATUS created = BCryptCreateHash(algorithm, &hash, object.data(), size, nullptr, 0, 0);
   if (created < 0) { BCryptCloseAlgorithmProvider(algorithm, 0); throw std::runtime_error("SHA256 initialization failed"); }
   std::ifstream stream(path, std::ios::binary);
-  std::array<char, 65536> buffer{};
+  std::vector<char> buffer(1024 * 1024);
   bool ok = static_cast<bool>(stream);
+  size_t hashedSinceCheck = 0;
   try {
     while (stream && ok) {
-      CheckCancelled();
-      stream.read(buffer.data(), buffer.size());
+      if (hashedSinceCheck >= 4 * 1024 * 1024) {
+        CheckCancelled();
+        hashedSinceCheck = 0;
+      }
+      stream.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
       const auto bytes = stream.gcount();
-      if (bytes > 0) ok = BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()), static_cast<ULONG>(bytes), 0) >= 0;
+      if (bytes > 0) {
+        hashedSinceCheck += static_cast<size_t>(bytes);
+        ok = BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()), static_cast<ULONG>(bytes), 0) >= 0;
+      }
     }
   } catch (...) {
     BCryptDestroyHash(hash);
@@ -260,15 +267,15 @@ PROCESS_INFORMATION Start(const fs::path& root, const fs::path& plan) {
 
 bool Move(const fs::path& from, const fs::path& to) {
   DWORD code = ERROR_SUCCESS;
-  for (int i = 0; i < 30; ++i) {
+  for (int i = 0; i < 100; ++i) {
     if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) {
       Log("MoveFileExW-success", {{"from", Utf8(from.native())}, {"to", Utf8(to.native())}, {"attempts", std::to_string(i + 1)}});
       return true;
     }
     code = GetLastError();
-    if (i == 0 || i == 29) Log("MoveFileExW-failure", {{"from", Utf8(from.native())}, {"to", Utf8(to.native())},
+    if (i == 0 || i == 99) Log("MoveFileExW-failure", {{"from", Utf8(from.native())}, {"to", Utf8(to.native())},
         {"attempt", std::to_string(i + 1)}, {"win32Error", std::to_string(code)}, {"systemMessage", SystemError(code)}});
-    if (i != 29) Sleep(100);
+    if (i != 99) Sleep(100);
   }
   SetLastError(code);
   return false;

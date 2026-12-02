@@ -222,8 +222,12 @@ class AppUpdateScreen extends StatelessWidget {
                           : null,
                     ),
                     if (stage == UpdateStage.downloading && release != null)
-                      Text(
-                        '${(controller.downloaded / 1048576).toStringAsFixed(1)} / ${(release.bytes / 1048576).toStringAsFixed(1)} MB',
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          '${(controller.downloaded / 1048576).toStringAsFixed(1)} / ${(release.bytes / 1048576).toStringAsFixed(1)} MB'
+                          '${_speedLabel(controller.downloadBytesPerSecond)}',
+                        ),
                       ),
                   ],
                   if (release != null) ...[
@@ -242,6 +246,34 @@ class AppUpdateScreen extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 24),
+                  Text('下载线路', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    '国内网络默认优先走加速镜像并自动回退；所有线路均严格校验文件大小、SHA-256 与应用签名。',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final route in updateMirrorRoutes)
+                        ChoiceChip(
+                          key: ValueKey('update-mirror-${route.id}'),
+                          label: Text(route.shortLabel),
+                          tooltip: route.label,
+                          selected: controller.mirrorRouteId == route.id,
+                          onSelected: controller.busy
+                              ? null
+                              : (_) => unawaited(
+                                  controller.setMirrorRoute(route.id),
+                                ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
@@ -256,7 +288,7 @@ class AppUpdateScreen extends StatelessWidget {
                   Text(
                     controller.windows
                         ? 'Windows 正式版未签名。点击安装并重启后自动校验、解压和替换完整程序目录，启动失败回滚旧版。播放中请先暂停；观看进度与配置会保存。旧版与配置备份保留在更新事务中。目录只读、占用或包含额外文件时将停止更新，不申请管理员权限。'
-                        : '下载来自本项目的 GitHub Release。验证完成后，需要你确认安装；安装时请先保存或结束当前播放。返回此页可重试，观看记录不会因取消而删除。',
+                        : '下载来自本项目的 GitHub Release（或所选加速镜像）。验证完成后，需要你确认安装；安装时请先保存或结束当前播放。返回此页可重试，观看记录不会因取消而删除。',
                   ),
                   const SizedBox(height: 8),
                   SelectableText(
@@ -270,4 +302,16 @@ class AppUpdateScreen extends StatelessWidget {
       },
     );
   }
+}
+
+String _speedLabel(double? bytesPerSecond) {
+  if (bytesPerSecond == null ||
+      !bytesPerSecond.isFinite ||
+      bytesPerSecond <= 0) {
+    return '';
+  }
+  if (bytesPerSecond >= 1048576) {
+    return ' · ${(bytesPerSecond / 1048576).toStringAsFixed(1)} MB/s';
+  }
+  return ' · ${(bytesPerSecond / 1024).toStringAsFixed(0)} KB/s';
 }

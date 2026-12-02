@@ -91,6 +91,8 @@ class AppFailure implements Exception {
 
 abstract class AppRepository {
   SeasonLookupSession seasonLookup() => SeasonLookupSession(this);
+  String get hongguoRoute => 'auto';
+  set hongguoRoute(String value) {}
 
   Future<Map<String, dynamic>> lan(
     String command,
@@ -400,6 +402,12 @@ class NativeRepository extends AppRepository {
     Map<String, dynamic> payload,
   ) => _call({'action': 'lan', 'command': command, 'lan': payload});
 
+  String _hongguoRoute = 'auto';
+  @override
+  String get hongguoRoute => _hongguoRoute;
+  @override
+  set hongguoRoute(String value) => _hongguoRoute = value;
+
   @override
   Future<PlaybackPlan?> prepareHandoff(
     Drama drama,
@@ -412,6 +420,7 @@ class NativeRepository extends AppRepository {
       'chapter': episode.raw,
       'index': episode.number,
       'quality': quality,
+      if (_hongguoRoute != 'auto') 'route': _hongguoRoute,
       'force': access != null && !access!.canDownload,
     });
     return PlaybackPlan.fromJson(data);
@@ -524,6 +533,7 @@ class NativeRepository extends AppRepository {
       'chapter': episode.raw,
       'index': episode.number,
       'quality': quality,
+      if (_hongguoRoute != 'auto') 'route': _hongguoRoute,
       'force': online || access?.canDownload == false,
     }),
   );
@@ -966,6 +976,7 @@ class NativeRepository extends AppRepository {
       'chapter': episode.raw,
       'index': episode.number,
       'quality': quality,
+      if (_hongguoRoute != 'auto') 'route': _hongguoRoute,
       'sequence': ++_playbackSequence,
     }),
   );
@@ -1149,6 +1160,7 @@ class NativeRepository extends AppRepository {
       'chapter': episode.raw,
       'index': episode.number,
       'quality': quality,
+      if (_hongguoRoute != 'auto') 'route': _hongguoRoute,
       'force': true,
       'sequence': ++_playbackSequence,
     }),

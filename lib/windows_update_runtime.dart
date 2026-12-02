@@ -19,7 +19,7 @@ class WindowsUpdateHelper {
     required this.process,
     required this.transaction,
     required this.nonce,
-    this.readyTimeout = const Duration(seconds: 15),
+    this.readyTimeout = const Duration(seconds: 60),
     this.exitTimeout = const Duration(seconds: 5),
     this.pollInterval = const Duration(milliseconds: 100),
   }) {
@@ -180,16 +180,53 @@ class WindowsUpdateRuntime {
           }
           var count = 0;
           await for (final entry in updates.list(followLinks: false)) {
+            if (entry is File &&
+                p.basename(entry.path).toLowerCase() == 'pending.zip.part') {
+              try {
+                await entry.delete();
+              } catch (_) {}
+              continue;
+            }
             if (entry is! Directory ||
-                !RegExp(r'^[a-f0-9]{32}$').hasMatch(p.basename(entry.path)) ||
-                !await File(
-                  p.join(entry.path, WindowsUpdateCleanup.receiptName),
-                ).exists()) {
+                !RegExp(r'^[a-f0-9]{32}$').hasMatch(p.basename(entry.path))) {
+              continue;
+            }
+            final hasReceipt = await File(
+              p.join(entry.path, WindowsUpdateCleanup.receiptName),
+            ).exists();
+            if (!hasReceipt) {
+              final cancelled = await File(
+                p.join(entry.path, 'cancel.txt'),
+              ).exists();
+              if (cancelled && entry.path != authorize) {
+                try {
+                  await entry.delete(recursive: true);
+                } catch (_) {}
+              }
               continue;
             }
             if (++count > 32) return true;
             if (!await worker.retry(entry)) retry = true;
           }
+          try {
+            final parentDir = Directory(p.dirname(p.dirname(executable)));
+            if (await parentDir.exists()) {
+              await for (final sibling in parentDir.list(followLinks: false)) {
+                if (sibling is Directory &&
+                    RegExp(
+                      r'^\.hongguo-stage-[a-f0-9]{32}$',
+                    ).hasMatch(p.basename(sibling.path))) {
+                  final nonce = p.basename(sibling.path).substring(15);
+                  final txDir = Directory(p.join(updates.path, nonce));
+                  if (!await txDir.exists()) {
+                    try {
+                      await sibling.delete(recursive: true);
+                    } catch (_) {}
+                  }
+                }
+              }
+            }
+          } catch (_) {}
           return retry;
         });
         final startup = startupTransaction;
@@ -327,10 +364,13 @@ class WindowsUpdateRuntime {
           root.path.startsWith(r'\\')) {
         throw const FormatException('请从独立本地应用目录运行更新');
       }
-      final old = await validateWindowsDirectory(
-        root,
-        appVersion,
-        windowsBuildNumber,
+      final rootPath = root.path;
+      final old = await Isolate.run(
+        () => validateWindowsDirectory(
+          Directory(rootPath),
+          appVersion,
+          windowsBuildNumber,
+        ),
       );
       final random = Random.secure();
       final nonce = List.generate(
@@ -432,9 +472,15 @@ class WindowsUpdateRuntime {
         await helperSession.authorizeHandoff();
         handedOff = true;
         if (WindowsDesktop.current case final desktop?) {
-          await desktop.finishExit();
+          await desktop.finishExit().timeout(
+            const Duration(seconds: 3),
+            onTimeout: () {},
+          );
         } else {
-          await windowManager.destroy();
+          await windowManager.destroy().timeout(
+            const Duration(seconds: 3),
+            onTimeout: () {},
+          );
         }
       } catch (_) {
         handedOff = false;

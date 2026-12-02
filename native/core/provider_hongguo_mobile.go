@@ -58,11 +58,14 @@ func (d *Downloader) resolveHongguoMobileMedia(ctx context.Context, videoID stri
 	if !errors.Is(err, errHongguoEmptyResponse) || ctx.Err() != nil || passive {
 		return providerMedia{}, err
 	}
-	model, tabErr := d.fetchHongguoVideoTabModel(ctx, videoID)
+	model, tabHost, tabErr := d.fetchHongguoVideoTabModelWithHost(ctx, videoID)
 	if tabErr != nil {
+		if tabHost == "" {
+			tabHost = hongguoVideoTabHosts[0]
+		}
 		d.recordDiagnostic(diagnosticEvent{
 			Event: "hongguo.video_tab_fallback_failed", Level: "warning", Source: sourceHongguo,
-			Host: "api5-normal-sinfonlineb.fqnovel.com", Attempt: 1,
+			Host: tabHost, Attempt: 1,
 			Message: "v5 播放模型空响应，video_tab 回退仍失败：" + fmt.Sprint(publicError(tabErr)),
 		})
 		return providerMedia{}, errors.Join(err, tabErr)
@@ -73,7 +76,7 @@ func (d *Downloader) resolveHongguoMobileMedia(ctx context.Context, videoID stri
 	}
 	d.recordDiagnostic(diagnosticEvent{
 		Event: "hongguo.video_tab_fallback", Level: "warning", Source: sourceHongguo,
-		Host: "api5-normal-sinfonlineb.fqnovel.com", Attempt: 1,
+		Host: tabHost, Attempt: 1,
 		Message: "v5 播放模型空响应，已用 video_tab 取回同一集片源",
 	})
 	return fallback, nil
@@ -120,7 +123,11 @@ func (d *Downloader) fetchHongguoMobileModel(ctx context.Context, videoID string
 	if identity.EGDI != "" {
 		query.Set("klink_egdi", identity.EGDI)
 	}
-	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, hongguoMobileModelURL, bytes.NewReader(body))
+	endpoint := hongguoMobileModelURL
+	if pinned := hongguoPinnedHost(hongguoRouteFromContext(ctx)); pinned != "" {
+		endpoint = "https://" + pinned + "/novel/player/multi_video_model/player/v1"
+	}
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return providerMedia{}, err
 	}

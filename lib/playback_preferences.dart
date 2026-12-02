@@ -11,6 +11,22 @@ const danmakuOpacities = [.2, .35, .5, .55, .65, .8, .95, 1.0];
 
 const danmakuSpeeds = [.5, .75, 1.0, 1.15, 1.25, 1.5, 2.0];
 
+enum HongguoPlaybackRoute {
+  auto('自动'),
+  b('线路 B'),
+  hl('线路 HL'),
+  lf('线路 LF');
+
+  const HongguoPlaybackRoute(this.label);
+
+  final String label;
+
+  static HongguoPlaybackRoute parse(Object? value) => values.firstWhere(
+    (route) => route.name == value,
+    orElse: () => HongguoPlaybackRoute.auto,
+  );
+}
+
 class PlaybackPreferences {
   const PlaybackPreferences({
     this.portraitVideoOffset = -.08,
@@ -22,6 +38,7 @@ class PlaybackPreferences {
     this.danmakuOpacity,
     this.danmakuFontSize = DanmakuFontSize.small,
     this.danmakuDensity = DanmakuDensity.normal,
+    this.hongguoRoute = HongguoPlaybackRoute.auto,
     this.reminders = const WatchReminderPreferences(),
     this.preload = true,
     this.tvTextureOutput = false,
@@ -39,6 +56,7 @@ class PlaybackPreferences {
   final double? danmakuOpacity;
   final DanmakuFontSize danmakuFontSize;
   final DanmakuDensity danmakuDensity;
+  final HongguoPlaybackRoute hongguoRoute;
   final WatchReminderPreferences reminders;
 
   final bool preload;
@@ -71,6 +89,7 @@ class PlaybackPreferences {
     double? danmakuOpacity,
     DanmakuFontSize? danmakuFontSize,
     DanmakuDensity? danmakuDensity,
+    HongguoPlaybackRoute? hongguoRoute,
     WatchReminderPreferences? reminders,
     bool? preload,
     bool? tvTextureOutput,
@@ -87,6 +106,7 @@ class PlaybackPreferences {
     danmakuOpacity: danmakuOpacity ?? this.danmakuOpacity,
     danmakuFontSize: danmakuFontSize ?? this.danmakuFontSize,
     danmakuDensity: danmakuDensity ?? this.danmakuDensity,
+    hongguoRoute: hongguoRoute ?? this.hongguoRoute,
     reminders: reminders ?? this.reminders,
     preload: preload ?? this.preload,
     tvTextureOutput: tvTextureOutput ?? this.tvTextureOutput,
@@ -106,6 +126,7 @@ class PlaybackPreferences {
     if (danmakuOpacity != null) 'danmakuOpacity': danmakuOpacity,
     'danmakuFontSize': danmakuFontSize.name,
     'danmakuDensity': danmakuDensity.name,
+    'hongguoRoute': hongguoRoute.name,
     'reminders': reminders.toJson(),
     'preload': preload,
     'tvTextureOutput': tvTextureOutput,
@@ -140,6 +161,7 @@ class PlaybackPreferences {
           : null,
       danmakuFontSize: DanmakuFontSize.parse(value['danmakuFontSize']),
       danmakuDensity: DanmakuDensity.parse(value['danmakuDensity']),
+      hongguoRoute: HongguoPlaybackRoute.parse(value['hongguoRoute']),
       reminders: WatchReminderPreferences.fromJson(value['reminders']),
       preload: preload,
       tvTextureOutput: value['tvTextureOutput'] as bool? ?? false,

@@ -103,6 +103,7 @@ Future<Map<String, dynamic>> extractWindowsPackage({
           ? chunks().transform(io.ZLibDecoder(raw: true))
           : chunks();
       var received = 0;
+      var buffered = 0;
       var crc = 0;
       final sink = file.openWrite();
       try {
@@ -113,6 +114,13 @@ Future<Map<String, dynamic>> extractWindowsPackage({
           }
           crc = getCrc32(chunk, crc);
           sink.add(chunk);
+          buffered += chunk.length;
+          if (buffered >= 2 * 1024 * 1024) {
+            await sink.flush();
+            buffered = 0;
+          }
+        }
+        if (buffered > 0) {
           await sink.flush();
         }
       } finally {

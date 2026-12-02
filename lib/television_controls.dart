@@ -875,6 +875,7 @@ class TelevisionPlaybackSetting {
     this.danmakuOpacity,
     this.danmakuFontSize,
     this.danmakuDensity,
+    this.hongguoRoute,
     this.preload,
     this.enhancement,
   });
@@ -888,6 +889,7 @@ class TelevisionPlaybackSetting {
   final double? danmakuOpacity;
   final DanmakuFontSize? danmakuFontSize;
   final DanmakuDensity? danmakuDensity;
+  final HongguoPlaybackRoute? hongguoRoute;
   final bool? preload;
   final VideoEnhancementPreferences? enhancement;
 }
@@ -908,6 +910,7 @@ class TelevisionSettingsDialog extends StatelessWidget {
     this.danmakuOpacity,
     this.danmakuFontSize = DanmakuFontSize.small,
     this.danmakuDensity = DanmakuDensity.normal,
+    this.hongguoRoute = HongguoPlaybackRoute.auto,
     this.showDanmaku = false,
     this.danmakuStatus = '',
     this.onRetryDanmaku,
@@ -929,6 +932,7 @@ class TelevisionSettingsDialog extends StatelessWidget {
   final double? danmakuOpacity;
   final DanmakuFontSize danmakuFontSize;
   final DanmakuDensity danmakuDensity;
+  final HongguoPlaybackRoute hongguoRoute;
   final bool showDanmaku;
   final String danmakuStatus;
   final VoidCallback? onRetryDanmaku;
@@ -1021,6 +1025,29 @@ class TelevisionSettingsDialog extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 20),
+            if (showDanmaku) ...[
+              const Text('播放线路', style: TextStyle(fontSize: 18)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final route in HongguoPlaybackRoute.values)
+                    RemoteButton(
+                      key: ValueKey('tv-hongguo-route-${route.name}'),
+                      label: route == HongguoPlaybackRoute.auto
+                          ? '${route.label}（默认）'
+                          : route.label,
+                      selected: route == hongguoRoute,
+                      onPressed: () => Navigator.pop(
+                        context,
+                        TelevisionPlaybackSetting(hongguoRoute: route),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+            ],
             if (enhancement != null)
               VideoEnhancementSettings(
                 controller: enhancement!,

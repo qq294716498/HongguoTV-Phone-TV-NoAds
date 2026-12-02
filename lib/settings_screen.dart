@@ -23,6 +23,7 @@ import 'app_update_screen.dart';
 import 'watch_reminder_settings.dart';
 import 'app_layout.dart';
 import 'windows_desktop.dart';
+import 'playback_preferences.dart';
 import 'player_menu.dart';
 
 String storageSize(int bytes) {
@@ -280,6 +281,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _chooseHongguoRoute() async {
+    final current = widget.store.playbackPreferences.hongguoRoute;
+    final selected = await showDialog<HongguoPlaybackRoute>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('红果播放线路'),
+        children: [
+          for (final route in HongguoPlaybackRoute.values)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, route),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      route == HongguoPlaybackRoute.auto
+                          ? '${route.label}（默认，遇空响应或超时自动切换）'
+                          : route.label,
+                    ),
+                  ),
+                  if (route == current) const Icon(Icons.check_rounded),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    widget.repository.hongguoRoute = selected.name;
+    await saveUserChange(
+      context,
+      () => widget.store.setPlaybackPreferences(
+        widget.store.playbackPreferences.copyWith(hongguoRoute: selected),
+      ),
+    );
+  }
+
   Widget _section(BuildContext context, String title, List<Widget> children) {
     if (children.isEmpty) return const SizedBox.shrink();
     final colors = Theme.of(context).colorScheme;
@@ -381,6 +418,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           subtitle: const Text('红果源的弹幕开关、字号、速度与不透明度'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: _danmakuSettings,
+        ),
+        ListTile(
+          key: const ValueKey('global-hongguo-route-setting'),
+          leading: const Icon(Icons.alt_route_rounded),
+          title: const Text('红果播放线路'),
+          subtitle: Text(
+            widget.store.playbackPreferences.hongguoRoute ==
+                    HongguoPlaybackRoute.auto
+                ? '自动（主接口空响应或备用节点超时自动切换）'
+                : widget.store.playbackPreferences.hongguoRoute.label,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _busy ? null : _chooseHongguoRoute,
         ),
         if ((Platform.isAndroid || Platform.isIOS) &&
             !AppLayout.isTelevision(context) &&

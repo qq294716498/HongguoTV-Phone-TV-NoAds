@@ -455,6 +455,34 @@ class _PlayerMenuState extends State<PlayerMenu> {
             ),
           ),
         ],
+        if (all && widget.showDanmaku) ...[
+          const Text('播放线路'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final route in HongguoPlaybackRoute.values)
+                ChoiceChip(
+                  key: ValueKey('menu-hongguo-route-${route.name}'),
+                  label: Text(
+                    route == HongguoPlaybackRoute.auto
+                        ? '${route.label}（默认）'
+                        : route.label,
+                  ),
+                  selected: route == preferences.hongguoRoute,
+                  onSelected: _busy
+                      ? null
+                      : (_) => _run(
+                          () => widget.onPreferences(
+                            preferences.copyWith(hongguoRoute: route),
+                          ),
+                        ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         if (all) ...[
           SwitchListTile.adaptive(
             key: const ValueKey('player-preload-enabled'),

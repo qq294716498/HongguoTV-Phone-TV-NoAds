@@ -224,4 +224,98 @@ void main() {
       }
     },
   );
+  test('trustedUpdateUrl allows vetted mirrors only for our repository', () {
+    final releaseUrl =
+        'https://github.com/$updateRepository/releases/download/app-v0.1.6-28/HongguoTV-0.1.6-arm64-v8a.apk';
+    expect(
+      trustedUpdateUrl(
+        Uri.parse('https://gh-proxy.org/$releaseUrl'),
+        metadata: false,
+        initial: true,
+      ),
+      isTrue,
+    );
+    expect(
+      trustedUpdateUrl(
+        Uri.parse('https://edgeone.gh-proxy.org/$updateApi'),
+        metadata: true,
+        initial: true,
+      ),
+      isTrue,
+    );
+    expect(
+      trustedUpdateUrl(
+        Uri.parse(
+          'https://gh-proxy.org/https://github.com/other/repo/releases/download/v1/a.apk',
+        ),
+        metadata: false,
+        initial: true,
+      ),
+      isFalse,
+    );
+    expect(
+      trustedUpdateUrl(
+        Uri.parse('https://evil.example/$releaseUrl'),
+        metadata: false,
+        initial: true,
+      ),
+      isFalse,
+    );
+  });
+  test('auto mirror mode falls back to next mirror when first fails', () async {
+    final candidate = AppRelease.parse(releaseJson(), installed)!;
+    final dir = await Directory.systemTemp.createTemp('updater-mirror-');
+    addTearDown(() => dir.delete(recursive: true));
+    final visited = <String>[];
+    final routes = <String>[];
+    var call = 0;
+    final transport = GithubUpdateTransport(
+      mirrorRouteId: () => updateMirrorAutoId,
+      onRouteChanged: routes.add,
+      clientFactory: () {
+        final index = call++;
+        final response = index == 0
+            ? TestResponse([], statusCode: 502)
+            : TestResponse([
+                [1, 2, 3, 4],
+              ], contentLength: 4);
+        final client = TestClient([response]);
+        return _RecordingClient(client, visited);
+      },
+    );
+    final output = File('${dir.path}/mirrored.apk');
+    await transport.download(candidate, output, (_) {});
+    expect(await output.readAsBytes(), [1, 2, 3, 4]);
+    expect(visited.length, 2);
+    expect(visited[0], startsWith('https://gh-proxy.org/https://github.com/'));
+    expect(
+      visited[1],
+      startsWith('https://edgeone.gh-proxy.org/https://github.com/'),
+    );
+    expect(routes.length, 2);
+  });
+}
+
+class _RecordingClient implements HttpClient {
+  _RecordingClient(this._inner, this.visited);
+  final TestClient _inner;
+  final List<String> visited;
+  @override
+  Duration? get connectionTimeout => _inner.connectionTimeout;
+  @override
+  set connectionTimeout(Duration? value) => _inner.connectionTimeout = value;
+  @override
+  bool get autoUncompress => _inner.autoUncompress;
+  @override
+  set autoUncompress(bool value) => _inner.autoUncompress = value;
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) {
+    visited.add(url.toString());
+    return _inner.getUrl(url);
+  }
+
+  @override
+  void close({bool force = false}) => _inner.close(force: force);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

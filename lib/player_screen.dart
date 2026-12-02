@@ -245,6 +245,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     danmakuOpacity: _danmakuOpacity,
     danmakuFontSize: widget.store.playbackPreferences.danmakuFontSize,
     danmakuDensity: widget.store.playbackPreferences.danmakuDensity,
+    hongguoRoute: widget.store.playbackPreferences.hongguoRoute,
     preload: _preloadEnabled,
     reminders: widget.store.playbackPreferences.reminders,
     tvTextureOutput: widget.store.playbackPreferences.tvTextureOutput,
@@ -307,6 +308,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _danmakuSpeed = preferences.danmakuSpeed;
     _danmakuOpacity = preferences.danmakuOpacity;
     _preloadEnabled = preferences.preload;
+    widget.repository.hongguoRoute = preferences.hongguoRoute.name;
     _loader = PlaybackLoader(widget.repository);
     _preloader = PlaybackPreloader(
       widget.repository,
@@ -3201,6 +3203,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     final qualityChanged = nextPreferences.quality != _requestedQuality;
+    final routeChanged =
+        _detail.drama.source == 'hongguo' &&
+        nextPreferences.hongguoRoute.name != widget.repository.hongguoRoute;
+    widget.repository.hongguoRoute = nextPreferences.hongguoRoute.name;
     _enhancement.setPreferences(nextPreferences.enhancement);
     setState(() {
       _speed = nextPreferences.speed;
@@ -3217,11 +3223,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     _danmaku.setEnabled(_danmakuEnabled);
     _syncDanmaku();
-    if (qualityChanged) _preloader.clear();
+    if (qualityChanged || routeChanged) _preloader.clear();
     _syncPreload();
     _menuRevision.value++;
     await _interactions.applySpeed();
-    if (outputChanged || qualityChanged && _plan?.local != true) {
+    if (outputChanged ||
+        (qualityChanged || routeChanged) && _plan?.local != true) {
       await _retry(quality: nextPreferences.quality);
     }
   }
@@ -3593,6 +3600,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               danmakuOpacity: _danmakuOpacity,
               danmakuFontSize: _preferences.danmakuFontSize,
               danmakuDensity: _preferences.danmakuDensity,
+              hongguoRoute: _preferences.hongguoRoute,
               showDanmaku: _detail.drama.source == 'hongguo',
               danmakuStatus: _danmaku.status,
               onRetryDanmaku: _danmaku.canRetry ? _danmaku.retry : null,
@@ -3625,6 +3633,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           danmakuOpacity: selection.danmakuOpacity,
           danmakuFontSize: selection.danmakuFontSize,
           danmakuDensity: selection.danmakuDensity,
+          hongguoRoute: selection.hongguoRoute,
           preload: selection.preload,
           enhancement: selection.enhancement,
         ),

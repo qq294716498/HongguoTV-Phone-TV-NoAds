@@ -127,6 +127,7 @@ type nativeInput struct {
 	Chapter          Chapter                 `json:"chapter"`
 	Index            int                     `json:"index"`
 	Quality          int                     `json:"quality"`
+	Route            string                  `json:"route,omitempty"`
 	Session          string                  `json:"session"`
 	Sequence         int64                   `json:"sequence"`
 	Force            bool                    `json:"force"`
@@ -864,6 +865,9 @@ func (engine *nativeEngine) nativeResolve(ctx context.Context, input nativeInput
 				return plan, err
 			}
 		}
+	}
+	if route := normalizeHongguoRoute(input.Route); route != hongguoRouteAuto {
+		ctx = context.WithValue(ctx, hongguoPlaybackRouteKey{}, route)
 	}
 	task := Task{DramaID: input.Drama.ID, DramaTitle: input.Drama.Title, Chapter: input.Chapter, Index: input.Index}
 	media, err := engine.downloader.resolveProviderMedia(ctx, task)

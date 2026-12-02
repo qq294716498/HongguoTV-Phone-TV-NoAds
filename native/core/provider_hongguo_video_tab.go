@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,14 +16,66 @@ import (
 	"time"
 )
 
-// 红果播放模型的 GET 回退路径。
-//
-// v5（POST /novel/player/multi_video_model/preload/v1）会间歇性返回
-// HTTP 200 + 0 字节正文。官方 App 仍保留 GET
-// /reading/bookapi/video_tab/multi_video_model/v1/，同一注册身份可以取到
-// 同一集的 video_model。参考实现（N3urda/hongguoTV 0.16.10）在 v5 空响应后
-// 对当前集补一次该 GET，本文件实现同一条回退。
 const hongguoVideoTabPath = "/reading/bookapi/video_tab/multi_video_model/v1/"
+
+const (
+	hongguoRouteAuto = "auto"
+	hongguoRouteB    = "b"
+	hongguoRouteHL   = "hl"
+	hongguoRouteLF   = "lf"
+)
+
+var hongguoVideoTabHosts = []string{
+	"api5-normal-sinfonlineb.fqnovel.com",
+	"api5-normal-hl.fqnovel.com",
+	"api5-normal-lf.fqnovel.com",
+}
+
+type hongguoPlaybackRouteKey struct{}
+
+func normalizeHongguoRoute(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case hongguoRouteB:
+		return hongguoRouteB
+	case hongguoRouteHL:
+		return hongguoRouteHL
+	case hongguoRouteLF:
+		return hongguoRouteLF
+	default:
+		return hongguoRouteAuto
+	}
+}
+
+func hongguoRouteFromContext(ctx context.Context) string {
+	if route, ok := ctx.Value(hongguoPlaybackRouteKey{}).(string); ok {
+		return normalizeHongguoRoute(route)
+	}
+	return hongguoRouteAuto
+}
+
+func hongguoPinnedHost(route string) string {
+	switch normalizeHongguoRoute(route) {
+	case hongguoRouteB:
+		return hongguoVideoTabHosts[0]
+	case hongguoRouteHL:
+		return hongguoVideoTabHosts[1]
+	case hongguoRouteLF:
+		return hongguoVideoTabHosts[2]
+	default:
+		return ""
+	}
+}
+
+func isHongguoTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
 
 // 播放模型请求使用的厂商 UA；旧 /novel/player 与 video_tab 接口一致。
 const hongguoPlayerUserAgent = "com.phoenix.read/71532 (Linux; U; Android 9; SM-N9860; Build/PQ3A.190705.10241111;tt-ok/3.12.13.20)"
@@ -71,39 +124,69 @@ func hongguoPlaybackCookie(raw string) string {
 	return strings.Join(kept, "; ")
 }
 
-// fetchHongguoVideoTabModel 用注册身份取一次 video_tab 播放模型。
-//
-// 官方现行 GET 走 v5 验签（v04.10.03）：只保留 x-khronos / x-helios / x-medusa，
-// 连 UA、Cookie、sdk-version 都不带。服务端对播放模型的放行策略按「签名套系 ×
-// 时间窗」收紧，验签不符会在验签阶段短路成 HTTP 200 + 0 字节。因此这里先按 v5
-// 形态取一次，仍空时才退回旧六头形态（部分时间窗只对旧形态放行）。
 func (downloader *Downloader) fetchHongguoVideoTabModel(ctx context.Context, videoID string) (map[string]any, error) {
+	model, _, err := downloader.fetchHongguoVideoTabModelWithHost(ctx, videoID)
+	return model, err
+}
+
+func (downloader *Downloader) fetchHongguoVideoTabModelWithHost(ctx context.Context, videoID string) (map[string]any, string, error) {
 	if !hongguoNumericID.MatchString(videoID) {
-		return nil, errors.New("红果视频 ID 无效")
+		return nil, "", errors.New("红果视频 ID 无效")
 	}
 	identity, err := downloader.ensureHongguoDeviceIdentity(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	model, err := downloader.fetchHongguoVideoTabProfile(ctx, identity, videoID, true)
+	if pinned := hongguoPinnedHost(hongguoRouteFromContext(ctx)); pinned != "" {
+		model, err := downloader.fetchHongguoVideoTabOnHost(ctx, identity, videoID, pinned)
+		return model, pinned, err
+	}
+	firstHost := hongguoVideoTabHosts[0]
+	firstCtx := ctx
+	var firstCancel context.CancelFunc
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining >= 3*time.Second {
+			reserve := min(2500*time.Millisecond, remaining/3)
+			firstCtx, firstCancel = context.WithTimeout(ctx, remaining-reserve)
+		}
+	}
+	model, firstErr := downloader.fetchHongguoVideoTabOnHost(firstCtx, identity, videoID, firstHost)
+	if firstCancel != nil {
+		firstCancel()
+	}
+	if firstErr == nil {
+		return model, firstHost, nil
+	}
+	if !isHongguoTimeoutError(firstErr) || ctx.Err() != nil {
+		return nil, firstHost, firstErr
+	}
+	alternateHost := hongguoVideoTabHosts[1]
+	alternateModel, alternateErr := downloader.fetchHongguoVideoTabOnHost(ctx, identity, videoID, alternateHost)
+	if alternateErr == nil {
+		return alternateModel, alternateHost, nil
+	}
+	return nil, alternateHost, errors.Join(firstErr, alternateErr)
+}
+
+func (downloader *Downloader) fetchHongguoVideoTabOnHost(ctx context.Context, identity hongguoDeviceIdentity, videoID, host string) (map[string]any, error) {
+	model, err := downloader.fetchHongguoVideoTabProfile(ctx, identity, videoID, host, true)
 	if err == nil {
 		return model, nil
 	}
 	if !errors.Is(err, errHongguoEmptyResponse) || ctx.Err() != nil {
 		return nil, err
 	}
-	legacy, legacyErr := downloader.fetchHongguoVideoTabProfile(ctx, identity, videoID, false)
+	legacy, legacyErr := downloader.fetchHongguoVideoTabProfile(ctx, identity, videoID, host, false)
 	if legacyErr != nil {
 		return nil, errors.Join(err, legacyErr)
 	}
 	return legacy, nil
 }
 
-// fetchHongguoVideoTabProfile 按指定验签形态发一次 video_tab GET。
-// v5 为真时只带 v5 三头（官方现行形态）；为假时保持旧六头 + 匿名播放 Cookie。
-func (downloader *Downloader) fetchHongguoVideoTabProfile(ctx context.Context, identity hongguoDeviceIdentity, videoID string, v5 bool) (map[string]any, error) {
+func (downloader *Downloader) fetchHongguoVideoTabProfile(ctx context.Context, identity hongguoDeviceIdentity, videoID, host string, v5 bool) (map[string]any, error) {
 	query := hongguoVideoTabQuery(identity, videoID, time.Now().UnixMilli())
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, hongguoAppBaseURL+hongguoVideoTabPath+"?"+query.Encode(), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+hongguoVideoTabPath+"?"+query.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}

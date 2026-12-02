@@ -22,6 +22,95 @@ const windowsUpdateApi =
 const windowsUpdatePage = 'https://github.com/$updateRepository/releases';
 const windowsUpdateMirror =
     'https://raw.githubusercontent.com/$updateRepository/windows-stable-channel/windows-stable.json';
+const windowsUpdateJsdelivrMirrors = [
+  'https://cdn.jsdelivr.net/gh/$updateRepository@windows-stable-channel/windows-stable.json',
+  'https://fastly.jsdelivr.net/gh/$updateRepository@windows-stable-channel/windows-stable.json',
+];
+
+class UpdateMirrorRoute {
+  const UpdateMirrorRoute({
+    required this.id,
+    required this.label,
+    required this.shortLabel,
+    this.prefix,
+  });
+
+  final String id;
+  final String label;
+  final String shortLabel;
+  final String? prefix;
+
+  bool get isAuto => id == 'auto';
+  bool get isDirect => id == 'direct';
+}
+
+const updateMirrorAutoId = 'auto';
+const updateMirrorDirectId = 'direct';
+
+const updateMirrorRoutes = [
+  UpdateMirrorRoute(
+    id: updateMirrorAutoId,
+    label: '自动选线（推荐）',
+    shortLabel: '自动选线',
+  ),
+  UpdateMirrorRoute(
+    id: 'gh-proxy-org',
+    label: '镜像 1 · gh-proxy.org',
+    shortLabel: '镜像 1',
+    prefix: 'https://gh-proxy.org/',
+  ),
+  UpdateMirrorRoute(
+    id: 'edgeone-gh-proxy',
+    label: '镜像 2 · EdgeOne 加速',
+    shortLabel: '镜像 2',
+    prefix: 'https://edgeone.gh-proxy.org/',
+  ),
+  UpdateMirrorRoute(
+    id: 'ghfast',
+    label: '镜像 3 · ghfast.top',
+    shortLabel: '镜像 3',
+    prefix: 'https://ghfast.top/',
+  ),
+  UpdateMirrorRoute(
+    id: 'gh-proxy-com',
+    label: '镜像 4 · gh-proxy.com',
+    shortLabel: '镜像 4',
+    prefix: 'https://gh-proxy.com/',
+  ),
+  UpdateMirrorRoute(
+    id: 'hk-gh-proxy',
+    label: '镜像 5 · 香港节点',
+    shortLabel: '镜像 5',
+    prefix: 'https://hk.gh-proxy.org/',
+  ),
+  UpdateMirrorRoute(
+    id: updateMirrorDirectId,
+    label: 'GitHub 直连',
+    shortLabel: 'GitHub 直连',
+    prefix: '',
+  ),
+];
+
+const _updateMirrorHosts = {
+  'gh-proxy.org',
+  'edgeone.gh-proxy.org',
+  'ghfast.top',
+  'gh-proxy.com',
+  'hk.gh-proxy.org',
+};
+
+UpdateMirrorRoute updateMirrorRouteById(String? id) =>
+    updateMirrorRoutes.firstWhere(
+      (route) => route.id == id,
+      orElse: () => updateMirrorRoutes.first,
+    );
+
+Uri updateMirrorUri(Uri target, UpdateMirrorRoute route) {
+  final prefix = route.prefix;
+  if (prefix == null || prefix.isEmpty) return target;
+  return Uri.parse('$prefix$target');
+}
+
 final windowsUpdateTag = RegExp(r'^windows-v(\d+\.\d+\.\d+)-(\d+)$');
 const updateMaximumBytes = 256 * 1024 * 1024;
 const updateAbiOffsets = {
@@ -198,6 +287,30 @@ class AppRelease {
   };
 }
 
+bool _trustedDirectDownloadUrl(Uri uri, {required bool initial}) {
+  if (uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
+      uri.port != 443 ||
+      uri.fragment.isNotEmpty) {
+    return false;
+  }
+  if (uri.host == 'github.com') {
+    return uri.query.isEmpty &&
+        uri.path.startsWith('/$updateRepository/releases/download/') &&
+        uri.pathSegments.length == 6 &&
+        !uri.pathSegments.any((s) => s == '..' || s == '.');
+  }
+  return !initial &&
+      (uri.host == 'release-assets.githubusercontent.com' ||
+          uri.host == 'objects.githubusercontent.com');
+}
+
+bool _trustedDirectMetadataUrl(Uri uri) =>
+    uri.toString() == updateApi ||
+    uri.toString() == windowsUpdateApi ||
+    uri.toString() == windowsUpdateMirror ||
+    windowsUpdateJsdelivrMirrors.contains(uri.toString());
+
 bool trustedUpdateUrl(
   Uri uri, {
   required bool metadata,
@@ -209,20 +322,18 @@ bool trustedUpdateUrl(
       uri.fragment.isNotEmpty) {
     return false;
   }
+  if (_updateMirrorHosts.contains(uri.host)) {
+    final raw = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
+    final embedded = Uri.tryParse(uri.hasQuery ? '$raw?${uri.query}' : raw);
+    if (embedded == null) return false;
+    return metadata
+        ? _trustedDirectMetadataUrl(embedded)
+        : _trustedDirectDownloadUrl(embedded, initial: initial);
+  }
   if (metadata) {
-    return uri.toString() == updateApi ||
-        uri.toString() == windowsUpdateApi ||
-        uri.toString() == windowsUpdateMirror;
+    return _trustedDirectMetadataUrl(uri);
   }
-  if (uri.host == 'github.com') {
-    return uri.query.isEmpty &&
-        uri.path.startsWith('/$updateRepository/releases/download/') &&
-        uri.pathSegments.length == 6 &&
-        !uri.pathSegments.any((s) => s == '..' || s == '.');
-  }
-  return !initial &&
-      (uri.host == 'release-assets.githubusercontent.com' ||
-          uri.host == 'objects.githubusercontent.com');
+  return _trustedDirectDownloadUrl(uri, initial: initial);
 }
 
 abstract class UpdateTransport {
@@ -239,11 +350,46 @@ class GithubUpdateTransport implements UpdateTransport {
   GithubUpdateTransport({
     HttpClient Function()? clientFactory,
     this.windows = false,
+    this.mirrorRouteId,
+    this.onRouteChanged,
   }) : clientFactory = clientFactory ?? HttpClient.new;
-  final HttpClient Function() clientFactory;
+  final HttpClient Function()? clientFactory;
   final bool windows;
+  final String Function()? mirrorRouteId;
+  final void Function(String label)? onRouteChanged;
   HttpClient? _active;
   bool _cancelled = false;
+
+  List<UpdateMirrorRoute> _downloadRoutes() {
+    final direct = updateMirrorRouteById(updateMirrorDirectId);
+    final selectedId = mirrorRouteId?.call();
+    if (selectedId == null) return [direct];
+    final selected = updateMirrorRouteById(selectedId);
+    if (selected.isDirect) return [direct];
+    if (selected.isAuto) {
+      return [
+        for (final route in updateMirrorRoutes)
+          if (!route.isAuto && !route.isDirect) route,
+        direct,
+      ];
+    }
+    return [selected, direct];
+  }
+
+  List<UpdateMirrorRoute> _metadataMirrors() {
+    final selectedId = mirrorRouteId?.call();
+    if (selectedId == null || selectedId == updateMirrorDirectId) {
+      return const [];
+    }
+    final selected = updateMirrorRouteById(selectedId);
+    if (selected.isAuto) {
+      return [
+        for (final route in updateMirrorRoutes)
+          if (!route.isAuto && !route.isDirect) route,
+      ];
+    }
+    return [selected];
+  }
 
   Future<HttpClientResponse> _open(
     HttpClient client,
@@ -304,7 +450,7 @@ class GithubUpdateTransport implements UpdateTransport {
 
   HttpClient _begin() {
     _cancelled = false;
-    final client = clientFactory()
+    final client = (clientFactory ?? HttpClient.new)()
       ..connectionTimeout = const Duration(seconds: 15)
       ..autoUncompress = false;
     _active = client;
@@ -315,6 +461,8 @@ class GithubUpdateTransport implements UpdateTransport {
   Future<Map<String, dynamic>> latest() async {
     final client = _begin();
     try {
+      final mirrors = _metadataMirrors();
+      Object? lastError;
       try {
         final data = await _metadata(
           client,
@@ -325,16 +473,54 @@ class GithubUpdateTransport implements UpdateTransport {
           throw const FormatException('更新信息格式错误');
         }
         return data;
-      } on _UpdateMetadataTooLarge {
-        if (!windows) rethrow;
-      } on HttpException {
-        if (!windows) rethrow;
-      } on SocketException {
-        if (!windows) rethrow;
-      } on TimeoutException {
-        if (!windows) rethrow;
+      } on _UpdateMetadataTooLarge catch (error) {
+        if (!windows && mirrors.isEmpty) rethrow;
+        lastError = error;
+      } on HttpException catch (error) {
+        if (!windows && mirrors.isEmpty) rethrow;
+        lastError = error;
+      } on SocketException catch (error) {
+        if (!windows && mirrors.isEmpty) rethrow;
+        lastError = error;
+      } on TimeoutException catch (error) {
+        if (!windows && mirrors.isEmpty) rethrow;
+        lastError = error;
       }
-      return parseWindowsMirror(await _metadata(client, windowsUpdateMirror));
+      if (windows) {
+        final candidates = [
+          windowsUpdateMirror,
+          if (mirrors.isNotEmpty) ...windowsUpdateJsdelivrMirrors,
+          for (final route in mirrors)
+            updateMirrorUri(Uri.parse(windowsUpdateMirror), route).toString(),
+        ];
+        for (var i = 0; i < candidates.length; i++) {
+          try {
+            return parseWindowsMirror(await _metadata(client, candidates[i]));
+          } catch (error) {
+            if (error is UpdateCancelled || i == candidates.length - 1) rethrow;
+            lastError = error;
+          }
+        }
+      } else {
+        for (var i = 0; i < mirrors.length; i++) {
+          final target = updateMirrorUri(
+            Uri.parse(updateApi),
+            mirrors[i],
+          ).toString();
+          try {
+            final data = await _metadata(client, target);
+            if (data is! Map<String, dynamic>) {
+              throw const FormatException('更新信息格式错误');
+            }
+            return data;
+          } catch (error) {
+            if (error is UpdateCancelled || i == mirrors.length - 1) rethrow;
+            lastError = error;
+          }
+        }
+      }
+      if (lastError is Object) throw lastError;
+      throw const FormatException('更新信息获取失败');
     } finally {
       client.close(force: true);
       if (identical(_active, client)) _active = null;
@@ -359,47 +545,64 @@ class GithubUpdateTransport implements UpdateTransport {
     File output,
     void Function(int) progress,
   ) async {
-    final client = _begin();
-    IOSink? sink;
-    try {
-      await (() async {
-        final response = await _open(client, release.url, metadata: false);
-        if (response.contentLength != -1 &&
-            response.contentLength != release.bytes) {
-          throw const FormatException('下载大小与发布信息不一致');
-        }
-        sink = output.openWrite();
-        var received = 0;
-        var buffered = 0;
-        await for (final chunk in response.timeout(
-          const Duration(seconds: 30),
-        )) {
+    final routes = _downloadRoutes();
+    Object? lastError;
+    for (var i = 0; i < routes.length; i++) {
+      final route = routes[i];
+      onRouteChanged?.call(route.label);
+      if (i > 0) progress(0);
+      final client = _begin();
+      IOSink? sink;
+      try {
+        await (() async {
+          final target = updateMirrorUri(release.url, route);
+          final response = await _open(client, target, metadata: false);
+          if (response.contentLength != -1 &&
+              response.contentLength != release.bytes) {
+            throw const FormatException('下载大小与发布信息不一致');
+          }
+          sink = output.openWrite();
+          var received = 0;
+          var buffered = 0;
+          await for (final chunk in response.timeout(
+            const Duration(seconds: 30),
+          )) {
+            if (_cancelled || !identical(_active, client)) {
+              throw const UpdateCancelled();
+            }
+            received += chunk.length;
+            if (received > release.bytes) {
+              throw const FormatException('安装包超出预期大小');
+            }
+            sink!.add(chunk);
+            buffered += chunk.length;
+            if (buffered >= 1024 * 1024) {
+              await sink!.flush();
+              buffered = 0;
+            }
+            progress(received);
+          }
           if (_cancelled || !identical(_active, client)) {
             throw const UpdateCancelled();
           }
-          received += chunk.length;
-          if (received > release.bytes) {
-            throw const FormatException('安装包超出预期大小');
+          await sink!.flush();
+          if (received != release.bytes) {
+            throw const FormatException('下载不完整，请重试');
           }
-          sink!.add(chunk);
-          buffered += chunk.length;
-          if (buffered >= 1024 * 1024) {
-            await sink!.flush();
-            buffered = 0;
-          }
-          progress(received);
+        })().timeout(const Duration(minutes: 30));
+        return;
+      } catch (error) {
+        if (error is UpdateCancelled || _cancelled || i == routes.length - 1) {
+          rethrow;
         }
-        if (_cancelled || !identical(_active, client)) {
-          throw const UpdateCancelled();
-        }
-        await sink!.flush();
-        if (received != release.bytes) throw const FormatException('下载不完整，请重试');
-      })().timeout(const Duration(minutes: 30));
-    } finally {
-      client.close(force: true);
-      await sink?.close();
-      if (identical(_active, client)) _active = null;
+        lastError = error;
+      } finally {
+        client.close(force: true);
+        await sink?.close();
+        if (identical(_active, client)) _active = null;
+      }
     }
+    if (lastError is Object) throw lastError;
   }
 
   @override
@@ -541,23 +744,28 @@ class AppUpdates extends ChangeNotifier {
     DateTime Function()? now,
     bool? windows,
   }) : windows = windows ?? Platform.isWindows,
-       transport =
-           transport ??
-           GithubUpdateTransport(windows: windows ?? Platform.isWindows),
        platform =
            platform ??
            ((windows ?? Platform.isWindows)
                ? WindowsUpdatePlatform()
                : AndroidUpdatePlatform()),
        now = now ?? DateTime.now {
+    this.transport =
+        transport ??
+        GithubUpdateTransport(
+          windows: this.windows,
+          mirrorRouteId: () => mirrorRouteId,
+          onRouteChanged: _onRouteChanged,
+        );
     final skipped = preferences.get(_skippedKey);
     _skippedRelease = skipped is String ? skipped : null;
   }
   static AppUpdates? current;
+  static const _mirrorRouteKey = 'app_update_mirror_route_v1';
   final SharedPreferences preferences;
   final bool supportedEdition;
   final bool windows;
-  final UpdateTransport transport;
+  late final UpdateTransport transport;
   final UpdatePlatform platform;
   final DateTime Function() now;
   InstalledApp? installedApp;
@@ -565,6 +773,8 @@ class AppUpdates extends ChangeNotifier {
   UpdateStage stage = UpdateStage.idle;
   String message = '启动后自动检查，也可手动检查更新';
   String? installationFailure;
+  String? activeRouteLabel;
+  double? downloadBytesPerSecond;
   int downloaded = 0;
   bool _disposed = false;
   bool _cancelled = false;
@@ -592,6 +802,8 @@ class AppUpdates extends ChangeNotifier {
         UpdateStage.installing,
       ].contains(stage);
   bool get automatic => preferences.getBool('app_update_automatic') ?? true;
+  String get mirrorRouteId =>
+      updateMirrorRouteById(preferences.getString(_mirrorRouteKey)).id;
   bool get hasUpdate => release != null;
   String get _skippedKey => windows
       ? 'app_update_windows_stable_skipped_release_v1'
@@ -599,6 +811,21 @@ class AppUpdates extends ChangeNotifier {
   String _releaseIdentity(AppRelease candidate) {
     final offset = windows ? 0 : updateAbiOffsets[candidate.abi]!;
     return '${windows ? 'windows' : 'android'}:${candidate.version}+${candidate.code - offset}';
+  }
+
+  void _onRouteChanged(String label) {
+    if (_disposed) return;
+    activeRouteLabel = label;
+    if (stage == UpdateStage.downloading && release != null) {
+      message = '正在通过 $label 下载 ${release!.version}，可取消';
+      _notify();
+    }
+  }
+
+  Future<void> setMirrorRoute(String id) async {
+    final normalized = updateMirrorRouteById(id).id;
+    await preferences.setString(_mirrorRouteKey, normalized);
+    _notify();
   }
 
   bool get currentVersionSkipped =>
@@ -781,6 +1008,8 @@ class AppUpdates extends ChangeNotifier {
     _cancelled = false;
     stage = UpdateStage.downloading;
     downloaded = 0;
+    activeRouteLabel = null;
+    downloadBytesPerSecond = null;
     message = '正在确认当前版本…';
     _notify();
     RandomAccessFile? cacheLock;
@@ -790,6 +1019,8 @@ class AppUpdates extends ChangeNotifier {
       message = '正在下载 ${candidate.version}，可取消';
       final progressClock = Stopwatch()..start();
       var notifiedAt = -200;
+      var lastSampleAt = 0;
+      var lastSampleBytes = 0;
       final directory = Directory(await platform.directory());
       await directory.create(recursive: true);
       if (windows) cacheLock = await lockWindowsUpdateCache(directory);
@@ -799,16 +1030,28 @@ class AppUpdates extends ChangeNotifier {
       if (_cancelled || _disposed) throw const UpdateCancelled();
       await transport.download(candidate, _partial!, (bytes) {
         if (_cancelled || _disposed || stage != UpdateStage.downloading) return;
+        if (bytes == 0) {
+          lastSampleAt = progressClock.elapsedMilliseconds;
+          lastSampleBytes = 0;
+          downloadBytesPerSecond = null;
+        }
         downloaded = bytes;
-        if (bytes == candidate.bytes ||
-            progressClock.elapsedMilliseconds - notifiedAt >= 200) {
-          notifiedAt = progressClock.elapsedMilliseconds;
+        final elapsed = progressClock.elapsedMilliseconds;
+        if (bytes == candidate.bytes || elapsed - notifiedAt >= 200) {
+          final dtMs = elapsed - lastSampleAt;
+          if (dtMs >= 400 && bytes >= lastSampleBytes) {
+            downloadBytesPerSecond = (bytes - lastSampleBytes) * 1000 / dtMs;
+            lastSampleAt = elapsed;
+            lastSampleBytes = bytes;
+          }
+          notifiedAt = elapsed;
           _notify();
         }
       });
       if (_cancelled || _disposed) throw const UpdateCancelled();
       await _partial!.rename(_file!.path);
       if (_cancelled || _disposed) throw const UpdateCancelled();
+      downloadBytesPerSecond = null;
       stage = UpdateStage.validating;
       message = windows ? '正在验证压缩包大小与 SHA-256…' : '正在验证大小、SHA-256、签名、版本与架构…';
       _notify();
