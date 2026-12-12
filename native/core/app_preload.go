@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,14 +20,27 @@ const nativePreloadLimit = 4 << 20
 func (engine *nativeEngine) nativePreload(ctx context.Context, input nativeInput) (nativePlan, error) {
 	ctx = context.WithValue(ctx, backgroundCatalogKey{}, true)
 	ctx = context.WithValue(ctx, nativePreloadKey{}, true)
-	plan, err := engine.nativeResolve(ctx, input)
+	var plan nativePlan
+	var err error
+	if input.PlaybackSession != "" {
+		previous, lookupErr := engine.episodeCache(input.PlaybackSession)
+		if lookupErr != nil {
+			return nativePlan{}, lookupErr
+		}
+		if previous.job.Drama.ID != input.Drama.ID || previous.job.Index != input.Index || previous.job.Quality != input.Quality {
+			return nativePlan{}, errors.New("下一集缓冲目标已变化")
+		}
+		plan, err = engine.nativeNextPlayback(ctx, input.PlaybackSession)
+	} else {
+		plan, err = engine.nativeResolve(ctx, input)
+	}
 	if err != nil || plan.Local {
 		return plan, err
 	}
-	engine.mu.Lock()
+	engine.sessionMu.Lock()
 	choice, exists := engine.playbacks[plan.Session]
 	stream := engine.stream
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	if exists && stream != nil && choice.streamSession != "" {
 		if err := engine.startEpisodeCache(input, plan, choice, stream); err != nil {
 			engine.nativeReleasePlayback(plan.Session)

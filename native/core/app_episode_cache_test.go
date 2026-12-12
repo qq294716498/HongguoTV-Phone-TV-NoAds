@@ -218,3 +218,35 @@ func TestEpisodeCacheIncompleteHandoffKeepsCurrentMediaStable(t *testing.T) {
 		t.Fatalf("media switched underneath active online playback: requests=%d", gets.Load())
 	}
 }
+
+func TestPreloadNextRouteStartsIndependentCache(t *testing.T) {
+	data := bytes.Repeat([]byte("synthetic-episode"), 5000)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ok.mp4" {
+			http.Error(w, "failed", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, r, "ok.mp4", time.Time{}, bytes.NewReader(data))
+	}))
+	defer server.Close()
+	engine, first, _ := startTestEpisodeCache(t, providerMedia{URL: server.URL + "/failed.mp4", Variants: []providerMedia{{URL: server.URL + "/ok.mp4"}}})
+	waitTestEpisodeCache(t, engine, first, func(p nativePlan) bool { return p.PreloadState == "retrying" })
+	input := downloadTestInput(1)
+	input.PlaybackSession = first.Session
+	input.Index = 3
+	if _, err := engine.nativePreload(context.Background(), input); err == nil {
+		t.Fatal("cross-episode fallback accepted")
+	}
+	input.Index = 2
+	next, err := engine.nativePreload(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.nativeReleasePlayback(next.Session)
+	engine.nativeReleasePlayback(first.Session)
+	if next.RouteIndex != 1 || next.Session == first.Session {
+		t.Fatal("wrong route")
+	}
+	waitTestEpisodeCache(t, engine, next, func(p nativePlan) bool { return p.PreloadComplete })
+}

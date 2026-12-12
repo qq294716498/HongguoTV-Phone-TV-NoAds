@@ -10,9 +10,9 @@ func (engine *nativeEngine) nativeDanmaku(ctx context.Context, input nativeInput
 	if input.StartMS < 0 || input.DurationMS <= input.StartMS || input.DurationMS > danmakuMaxDurationMS {
 		return hongguoDanmakuPage{}, errors.New("弹幕时间范围无效")
 	}
-	engine.mu.Lock()
+	engine.sessionMu.Lock()
 	choice, exists := engine.playbacks[input.PlaybackSession]
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	if !exists || time.Since(choice.created) > 12*time.Hour {
 		return hongguoDanmakuPage{}, errors.New("播放会话已过期")
 	}
@@ -23,9 +23,9 @@ func (engine *nativeEngine) nativeDanmaku(ctx context.Context, input nativeInput
 	if err != nil {
 		return hongguoDanmakuPage{}, err
 	}
-	engine.mu.Lock()
+	engine.sessionMu.Lock()
 	_, exists = engine.playbacks[input.PlaybackSession]
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	if !exists {
 		return hongguoDanmakuPage{}, errors.New("播放会话已过期")
 	}

@@ -39,6 +39,8 @@ class _PreloadEntry {
   bool claimed = false;
   bool externallyOwned = false;
   bool polling = false;
+  DateTime? failureSince;
+  int failedBytes = -1;
   DateTime controlRetryAt = DateTime(2000);
   Object? controlFailure;
   bool? failedPause;
@@ -64,12 +66,26 @@ class PlaybackPreloader extends ChangeNotifier {
 
   static const _controlTimeout = Duration(seconds: 2);
   static const _handoffTimeout = Duration(milliseconds: 1200);
+  static const _pendingTimeout = Duration(milliseconds: 350);
   final AppRepository repository;
   final DateTime Function() _now;
   final void Function(PlaybackPlan)? onPrepared;
   final Future<void> Function(PlaybackPlan)? onRelease;
   final Future<void> Function(bool)? onSuspended;
   _PreloadEntry? _entry;
+  _PreloadEntry? _previousRoute;
+  int _hostIndex = 0;
+  static const _hosts = ['auto', 'b', 'hl', 'lf'];
+
+  bool _rotateHost(Drama drama) {
+    if (drama.source != SourceSite.hongguo.id ||
+        repository.hongguoRoute != 'auto') {
+      return false;
+    }
+    _hostIndex = (_hostIndex + 1) % _hosts.length;
+    return true;
+  }
+
   final _claims = <_PreloadEntry>{};
   _PreloadRequest? _pending;
   _PreloadTarget? _target;
@@ -393,12 +409,22 @@ class PlaybackPreloader extends ChangeNotifier {
           '[Preload] episode=${episode.number}, trigger=${immediate ? 'ready-to-prefetch' : 'stable-playback'}',
         );
         try {
-          final plan = await repository.preload(
-            drama,
-            episode,
-            quality: quality,
-            online: online,
-          );
+          final previous = _previousRoute;
+          _previousRoute = null;
+          final plan = await repository
+              .preloadRoute(
+                drama,
+                episode,
+                quality: quality,
+                online: online,
+                route: repository.hongguoRoute == 'auto'
+                    ? _hosts[_hostIndex]
+                    : repository.hongguoRoute,
+                previousSession: previous?.plan.session,
+              )
+              .whenComplete(() {
+                if (previous != null) _release(previous);
+              });
           final entry = plan == null
               ? null
               : _PreloadEntry(target, plan, _expiry(plan));
@@ -445,6 +471,7 @@ class PlaybackPreloader extends ChangeNotifier {
           error = failure.toString();
           _sourceBlocked =
               failure is AppFailure && failure.code == 'source_blocked';
+          if (!_sourceBlocked && !_suspended) _rotateHost(drama);
           _retryAt = _now().add(_retryDelay(failure));
           _scheduleRetry(ticket);
         } finally {
@@ -458,6 +485,23 @@ class PlaybackPreloader extends ChangeNotifier {
       },
     );
     notifyListeners();
+  }
+
+  bool _shouldChangeRoute(_PreloadEntry entry, PlaybackPlan status) {
+    if (status.preloadComplete || status.preloadState != 'retrying') {
+      return false;
+    }
+    if (status.hasAlternative) return true;
+    if (entry.failureSince == null ||
+        entry.failedBytes != status.prefetchedBytes) {
+      entry.failedBytes = status.prefetchedBytes;
+      entry.failureSince = _now();
+    }
+    if (status.prefetchedBytes > 0 &&
+        _now().difference(entry.failureSince!) < const Duration(seconds: 5)) {
+      return false;
+    }
+    return _rotateHost(entry.target.drama);
   }
 
   void _watch(_PreloadEntry entry, int ticket) {
@@ -499,6 +543,24 @@ class PlaybackPreloader extends ChangeNotifier {
         if (updated.session != entry.plan.session || updated.url.isEmpty) {
           throw AppFailure('下一集缓冲会话不匹配');
         }
+        if (_shouldChangeRoute(entry, updated)) {
+          _entry = null;
+          if (updated.hasAlternative) {
+            _previousRoute = entry;
+          } else {
+            _release(entry);
+          }
+          error = updated.preloadError;
+          DiaryService.add(
+            '[Preload] episode=${entry.target.episode.number}, failedRoute=${updated.routeIndex + 1}, switching',
+          );
+          _retryAt = updated.hasAlternative
+              ? _now()
+              : _now().add(const Duration(seconds: 3));
+          _resumeTarget();
+          notifyListeners();
+          return;
+        }
         final previous = entry.plan;
         entry.plan = updated;
         _prepareMedia(entry);
@@ -526,6 +588,7 @@ class PlaybackPreloader extends ChangeNotifier {
         error = failure.toString();
         _sourceBlocked =
             failure is AppFailure && failure.code == 'source_blocked';
+        if (!_sourceBlocked) _rotateHost(entry.target.drama);
         _retryAt = _now().add(_retryDelay(failure));
         _scheduleRetry(ticket);
         notifyListeners();
@@ -538,6 +601,10 @@ class PlaybackPreloader extends ChangeNotifier {
 
   void _detach() {
     pause();
+    final previous = _previousRoute;
+    _previousRoute = null;
+    if (previous != null) _release(previous);
+    _hostIndex = 0;
     _target = null;
     _identity = null;
     _retryAt = DateTime(2000);
@@ -695,7 +762,7 @@ class PlaybackPreloader extends ChangeNotifier {
               return _claim(candidate);
             });
     return result.timeout(
-      _handoffTimeout,
+      entry == null ? _pendingTimeout : _handoffTimeout,
       onTimeout: () {
         expired = true;
         final candidate = claimed;
@@ -722,6 +789,12 @@ class PlaybackPreloader extends ChangeNotifier {
   }
 
   void clear() {
+    if (_identity == null &&
+        _entry == null &&
+        _pending == null &&
+        error.isEmpty) {
+      return;
+    }
     final old = _entry;
     _entry = null;
     _detach();

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"os"
@@ -39,41 +41,41 @@ func (engine *nativeEngine) loadCatalogCache() {
 		return
 	}
 	var disk nativeCatalogDisk
-	if json.Unmarshal(body, &disk) == nil && (disk.Version == 2 || disk.Version == 3) {
-		if disk.Catalogs != nil {
-			engine.catalogs = disk.Catalogs
-			for _, items := range engine.catalogs {
-				for index := range items {
-					items[index] = migrateNativeDrama(items[index])
-				}
-			}
+	if bytes.HasPrefix(body, []byte{0x1f, 0x8b}) {
+		disk, err = decodePackedCatalog(body)
+		if err != nil {
+			return
 		}
-		if disk.States != nil {
-			engine.catalogStates = disk.States
+	} else if json.Unmarshal(body, &disk) != nil || (disk.Version != 2 && disk.Version != 3) {
+		var legacy map[string][]nativeDrama
+		if json.Unmarshal(body, &legacy) != nil || legacy == nil {
+			return
 		}
-		engine.categoryOptions = disk.Categories
-		engine.recommendations = make(map[string]nativeRecommendationState)
-		for genre, state := range disk.Recommendations {
-			if genre == state.Query.Genre && state.Query.validate() == nil && state.Page > 0 {
-				engine.recommendations[genre] = state
-			}
-		}
-		engine.hongguoCatalog = cloneHongguoCatalogState(disk.HongguoApp)
-		if engine.downloader != nil {
-			engine.downloader.restoreHongguoCatalog(disk.HongguoApp)
-			if disk.HongguoApp != nil {
-				engine.hongguoCatalog = engine.downloader.hongguoCatalogSnapshot()
-			}
-		}
-		return
+		disk.Catalogs = legacy
 	}
-	var legacy map[string][]nativeDrama
-	if json.Unmarshal(body, &legacy) == nil && legacy != nil {
-		engine.catalogs = legacy
+	if disk.Catalogs != nil {
+		engine.catalogs = disk.Catalogs
 		for _, items := range engine.catalogs {
 			for index := range items {
 				items[index] = migrateNativeDrama(items[index])
 			}
+		}
+	}
+	if disk.States != nil {
+		engine.catalogStates = disk.States
+	}
+	engine.categoryOptions = disk.Categories
+	engine.recommendations = make(map[string]nativeRecommendationState)
+	for genre, state := range disk.Recommendations {
+		if genre == state.Query.Genre && state.Query.validate() == nil && state.Page > 0 {
+			engine.recommendations[genre] = state
+		}
+	}
+	engine.hongguoCatalog = cloneHongguoCatalogState(disk.HongguoApp)
+	if engine.downloader != nil {
+		engine.downloader.restoreHongguoCatalog(disk.HongguoApp)
+		if disk.HongguoApp != nil {
+			engine.hongguoCatalog = engine.downloader.hongguoCatalogSnapshot()
 		}
 	}
 }
@@ -253,11 +255,99 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 	return err
 }
 
-func (engine *nativeEngine) writeCatalogDiskLocked() error {
-	body, err := json.Marshal(nativeCatalogDisk{Version: 3, Catalogs: engine.catalogs, States: engine.catalogStates, Categories: engine.categoryOptions, HongguoApp: engine.hongguoCatalog, Recommendations: engine.recommendations})
-	if err == nil && len(body) > nativeCatalogMaxBytes {
-		err = errNativeCatalogLimit
+const nativeCatalogDecodedLimit = 4 * nativeCatalogMaxBytes
+
+type nativeCatalogRow struct {
+	Key   string      `json:"key"`
+	Drama nativeDrama `json:"drama"`
+}
+
+type catalogWriter struct {
+	writer    io.Writer
+	remaining int
+}
+
+func (w *catalogWriter) Write(data []byte) (int, error) {
+	if len(data) > w.remaining || len(data) > nativeCatalogMaxBytes {
+		return 0, errNativeCatalogLimit
 	}
+	w.remaining -= len(data)
+	return w.writer.Write(data)
+}
+
+func encodeNativeCatalog(disk nativeCatalogDisk) ([]byte, error) {
+	estimate := 0
+	for _, items := range disk.Catalogs {
+		for i := range items {
+			item := &items[i]
+			estimate += 180 + len(item.Description) + len(item.Cover) + len(item.Title)
+		}
+	}
+	if estimate < 4<<20 {
+		body, err := json.Marshal(disk)
+		if err != nil || len(body) <= nativeCatalogMaxBytes {
+			return body, err
+		}
+	}
+	var compressed bytes.Buffer
+	writer, err := gzip.NewWriterLevel(&catalogWriter{&compressed, nativeCatalogMaxBytes}, gzip.BestSpeed)
+	if err != nil {
+		return nil, err
+	}
+	encoder := json.NewEncoder(&catalogWriter{writer, nativeCatalogDecodedLimit})
+	catalogs := disk.Catalogs
+	disk.Version = 4
+	disk.Catalogs = nil
+	if err := encoder.Encode(disk); err != nil {
+		return nil, err
+	}
+	for key, items := range catalogs {
+		for i := range items {
+			if err := encoder.Encode(nativeCatalogRow{key, items[i]}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return compressed.Bytes(), nil
+}
+
+func decodePackedCatalog(body []byte) (nativeCatalogDisk, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return nativeCatalogDisk{}, err
+	}
+	defer reader.Close()
+	limited := &io.LimitedReader{R: reader, N: nativeCatalogDecodedLimit + 1}
+	decoder := json.NewDecoder(limited)
+	var disk nativeCatalogDisk
+	if err := decoder.Decode(&disk); err != nil {
+		return nativeCatalogDisk{}, err
+	}
+	if disk.Version != 4 {
+		return nativeCatalogDisk{}, errNativeCatalogLimit
+	}
+	disk.Catalogs = make(map[string][]nativeDrama)
+	for {
+		var row nativeCatalogRow
+		err := decoder.Decode(&row)
+		if limited.N == 0 {
+			return nativeCatalogDisk{}, errNativeCatalogLimit
+		}
+		if err == io.EOF {
+			return disk, nil
+		}
+		if err != nil {
+			return nativeCatalogDisk{}, err
+		}
+		disk.Catalogs[row.Key] = append(disk.Catalogs[row.Key], row.Drama)
+	}
+}
+
+func (engine *nativeEngine) writeCatalogDiskLocked() error {
+	body, err := encodeNativeCatalog(nativeCatalogDisk{Version: 3, Catalogs: engine.catalogs, States: engine.catalogStates, Categories: engine.categoryOptions, HongguoApp: engine.hongguoCatalog, Recommendations: engine.recommendations})
 	if err == nil {
 		err = writeNativeCacheFile(filepath.Join(engine.directory, "catalogs.json"), body)
 	}

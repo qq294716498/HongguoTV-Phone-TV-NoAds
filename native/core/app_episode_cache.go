@@ -69,13 +69,13 @@ func (engine *nativeEngine) startEpisodeCache(input nativeInput, plan nativePlan
 	return nil
 }
 
-func (engine *nativeEngine) nativePreloadStatus(id string) (nativePlan, error) {
-	engine.mu.Lock()
+func (engine *nativeEngine) episodeCache(id string) (*nativeEpisodeCache, error) {
+	engine.sessionMu.Lock()
 	choice, exists := engine.playbacks[id]
 	stream := engine.stream
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	if !exists || stream == nil {
-		return nativePlan{}, errors.New("预缓冲会话已失效")
+		return nil, errors.New("预缓冲会话已失效")
 	}
 	stream.mu.Lock()
 	session := stream.sessions[choice.streamSession]
@@ -84,13 +84,21 @@ func (engine *nativeEngine) nativePreloadStatus(id string) (nativePlan, error) {
 	}
 	stream.mu.Unlock()
 	if session == nil {
-		return nativePlan{}, errors.New("预缓冲会话已结束")
+		return nil, errors.New("预缓冲会话已结束")
 	}
 	session.mu.Lock()
 	cache := session.preload
 	session.mu.Unlock()
 	if cache == nil {
-		return nativePlan{}, errors.New("未启动整集缓冲")
+		return nil, errors.New("未启动整集缓冲")
+	}
+	return cache, nil
+}
+
+func (engine *nativeEngine) nativePreloadStatus(id string) (nativePlan, error) {
+	cache, err := engine.episodeCache(id)
+	if err != nil {
+		return nativePlan{}, err
 	}
 	cache.mu.Lock()
 	plan := cache.plan
@@ -109,6 +117,8 @@ func (cache *nativeEpisodeCache) run(ctx context.Context, input nativeInput, med
 	ctx = context.WithValue(ctx, backgroundCatalogKey{}, true)
 	ctx = context.WithValue(ctx, nativePreloadKey{}, true)
 	ctx = context.WithValue(ctx, nativeStartupCacheKey{}, cache)
+	ctx = context.WithValue(ctx, hongguoPlaybackRouteKey{}, normalizeHongguoRoute(input.Route))
+	routeIndex := cache.plan.RouteIndex
 	forceHLS := false
 	attempt, refreshedAttempt := 0, -1
 	for ctx.Err() == nil {
@@ -127,8 +137,10 @@ func (cache *nativeEpisodeCache) run(ctx context.Context, input nativeInput, med
 			fresh, resolveErr := cache.manager.engine.downloader.resolveProviderMedia(work, Task{DramaID: input.Drama.ID, DramaTitle: input.Drama.Title, Chapter: input.Chapter, Index: input.Index})
 			if resolveErr == nil {
 				choices := nativePlaybackChoices(fresh, input.Quality)
-				if len(choices.media) > 0 {
-					candidate := choices.media[0]
+				if routeIndex >= len(choices.media) {
+					err = errors.New("预加载线路已失效")
+				} else {
+					candidate := choices.media[routeIndex]
 					if !bytes.Equal(candidate.CENCKey, media.CENCKey) || !bytes.Equal(candidate.HLSKey, media.HLSKey) || candidate.Quality != media.Quality {
 						err = errors.New("刷新地址的媒体参数已变化，等待重新确认")
 					} else {

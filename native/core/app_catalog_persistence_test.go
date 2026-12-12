@@ -515,3 +515,33 @@ func TestDetailMetadataUnchangedAvoidsCatalogRewrite(t *testing.T) {
 		t.Fatal("changed metadata must still attempt persistence")
 	}
 }
+
+func TestPackedCatalogRestoresRecommendationsOver32MiB(t *testing.T) {
+	engine := catalogFixtureEngine(t, nil)
+	genre := hongguoAppGenres[0].key
+	key := nativeRecommendationKey(genre)
+	items := make([]nativeDrama, 2100)
+	description := strings.Repeat("x", 8192)
+	for i := range items {
+		items[i] = nativeDrama{ID: fmt.Sprintf("hongguo:%d", 10000+i), Title: "合成", Description: description}
+	}
+	engine.catalogs[sourceHongguo] = items
+	engine.catalogs[key] = items
+	engine.catalogStates[key] = nativeCatalogState{Page: 100, HasMore: true, UpdatedAt: time.Now()}
+	engine.recommendations = map[string]nativeRecommendationState{genre: {Query: hongguoRecommendationQuery{Genre: genre, Offset: 2100, SessionID: "fixture"}, Page: 100, HasMore: true}}
+	if err := engine.writeCatalogDiskLocked(); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(engine.directory, "catalogs.json"))
+	if err != nil || len(body) > nativeCatalogMaxBytes {
+		t.Fatal("oversized cache", err)
+	}
+	if _, err = decodePackedCatalog(body[:len(body)-1]); err == nil {
+		t.Fatal("truncated cache accepted")
+	}
+	next := reopenCatalogEngine(t, engine.directory, nil)
+	page, err := next.cachedRecommendations(genre)
+	if err != nil || page.Warning != "" || len(page.Items) != len(items) || page.Items[2099].ID != items[2099].ID || page.Page != 100 || !page.HasMore || next.recommendations[genre].Query.Offset != 2100 || len(next.catalogs[sourceHongguo]) != len(items) {
+		t.Fatal("lost catalog or cursor", err)
+	}
+}

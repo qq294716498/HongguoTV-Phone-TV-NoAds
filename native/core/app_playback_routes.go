@@ -91,12 +91,12 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 	}
 	choice.streamSession = ""
 	{
-		engine.mu.Lock()
+		engine.sessionMu.Lock()
 		if engine.stream == nil {
 			engine.stream, err = newNativeStreamServer(engine.downloader)
 		}
 		stream := engine.stream
-		engine.mu.Unlock()
+		engine.sessionMu.Unlock()
 		if err != nil {
 			return nativePlan{}, err
 		}
@@ -118,7 +118,7 @@ func (engine *nativeEngine) nativeRememberPlayback(ctx context.Context, plan nat
 		plan.Session = hex.EncodeToString(tokenBytes)
 	}
 	choice.created = time.Now()
-	engine.mu.Lock()
+	engine.sessionMu.Lock()
 	if engine.playbacks == nil {
 		engine.playbacks = map[string]nativePlaybackChoice{}
 	}
@@ -141,7 +141,7 @@ func (engine *nativeEngine) nativeRememberPlayback(ctx context.Context, plan nat
 	}
 	engine.playbacks[plan.Session] = choice
 	stream := engine.stream
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	if stream != nil {
 		for _, token := range expired {
 			stream.nativeRelease(token)
@@ -155,9 +155,9 @@ func (engine *nativeEngine) nativeRememberPlayback(ctx context.Context, plan nat
 }
 
 func (engine *nativeEngine) nativeNextPlayback(ctx context.Context, session string) (nativePlan, error) {
-	engine.mu.Lock()
+	engine.sessionMu.Lock()
 	choice, exists := engine.playbacks[session]
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	if !exists {
 		return nativePlan{}, errors.New("播放线路已失效，请重新解析播放")
 	}
@@ -166,11 +166,11 @@ func (engine *nativeEngine) nativeNextPlayback(ctx context.Context, session stri
 }
 
 func (engine *nativeEngine) nativeReleasePlayback(session string) {
-	engine.mu.Lock()
+	engine.sessionMu.Lock()
 	choice, exists := engine.playbacks[session]
 	delete(engine.playbacks, session)
 	stream := engine.stream
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	if exists && stream != nil && choice.streamSession != "" {
 		stream.nativeRelease(choice.streamSession)
 	}

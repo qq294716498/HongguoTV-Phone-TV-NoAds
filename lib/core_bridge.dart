@@ -117,6 +117,14 @@ abstract class AppRepository {
     PlaybackPlan plan,
     bool paused,
   ) async {}
+  Future<PlaybackPlan?> preloadRoute(
+    Drama drama,
+    Episode episode, {
+    required int quality,
+    required bool online,
+    required String route,
+    String? previousSession,
+  }) => preload(drama, episode, quality: quality, online: online);
   Future<PlaybackPlan?> preload(
     Drama drama,
     Episode episode, {
@@ -526,6 +534,22 @@ class NativeRepository extends AppRepository {
     Episode episode, {
     int quality = 0,
     bool online = false,
+  }) => preloadRoute(
+    drama,
+    episode,
+    quality: quality,
+    online: online,
+    route: _hongguoRoute,
+  );
+
+  @override
+  Future<PlaybackPlan?> preloadRoute(
+    Drama drama,
+    Episode episode, {
+    required int quality,
+    required bool online,
+    required String route,
+    String? previousSession,
   }) async => PlaybackPlan.fromJson(
     await _read('preload', {
       'action': 'preload',
@@ -533,7 +557,8 @@ class NativeRepository extends AppRepository {
       'chapter': episode.raw,
       'index': episode.number,
       'quality': quality,
-      if (_hongguoRoute != 'auto') 'route': _hongguoRoute,
+      if (route != 'auto') 'route': route,
+      'playbackSession': ?previousSession,
       'force': online || access?.canDownload == false,
     }),
   );

@@ -2711,12 +2711,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         await attempt.guard(pausedPrevious);
         await attempt.guard(frameReady);
         if (_closed || ticket != _generation) return;
-        if (smooth) {
-          unawaited(_saveProgress(flush: true));
-        } else {
-          await attempt.guard(_saveProgress(flush: true));
-        }
-        if (_closed || ticket != _generation) return;
+        unawaited(_saveProgress(flush: true));
         await attempt.guard(_enhancement.beforeMedia());
         if (_closed || ticket != _generation) return;
         _openedIndex = -1;
@@ -2736,7 +2731,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         } else if (smooth) {
           transitionPrevious = previous;
         } else if (previous != null) {
-          await _releaseSession(previous.session);
+          unawaited(_releaseSession(previous.session));
         }
       }, attempt: attempt);
       if (_closed || ticket != _generation) {

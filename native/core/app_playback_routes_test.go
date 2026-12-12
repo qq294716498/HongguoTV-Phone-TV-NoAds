@@ -76,9 +76,9 @@ func TestNativePlaybackFallbackPreservesKeysAndReleasesOnlyOldSession(t *testing
 	if next.URL == "" || next.Headers["Referer"] != second.Referer || next.Key != "66656463626139383736353433323130" || next.RouteIndex != 1 || next.Session == plan.Session {
 		t.Fatalf("alternate route lost its credentials: %+v", next)
 	}
-	engine.mu.Lock()
+	engine.sessionMu.Lock()
 	nextChoice := engine.playbacks[next.Session]
-	engine.mu.Unlock()
+	engine.sessionMu.Unlock()
 	engine.stream.mu.Lock()
 	nextStream := engine.stream.sessions[nextChoice.streamSession]
 	engine.stream.mu.Unlock()

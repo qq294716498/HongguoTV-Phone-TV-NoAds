@@ -152,26 +152,11 @@ func (engine *nativeEngine) nativeSetPreloadPaused(ctx context.Context, input na
 	if input.Paused == nil || strings.TrimSpace(input.PlaybackSession) == "" {
 		return nativePlan{}, errors.New("预取控制请求无效")
 	}
-	engine.mu.Lock()
-	choice, found := engine.playbacks[input.PlaybackSession]
-	stream := engine.stream
-	engine.mu.Unlock()
-	if !found || stream == nil {
-		return nativePlan{}, errors.New("预缓冲会话已失效")
+	cache, err := engine.episodeCache(input.PlaybackSession)
+	if err != nil {
+		return nativePlan{}, err
 	}
-	stream.mu.Lock()
-	session := stream.sessions[choice.streamSession]
-	if session != nil {
-		session.lastUsed = time.Now()
-	}
-	stream.mu.Unlock()
-	if session == nil {
-		return nativePlan{}, errors.New("预缓冲会话已结束")
-	}
-	session.mu.Lock()
-	cache := session.preload
-	session.mu.Unlock()
-	if cache == nil || cache.job.Drama.ID != input.Drama.ID ||
+	if cache.job.Drama.ID != input.Drama.ID ||
 		sourceFromDramaID(cache.job.Drama.ID) != sourceFromDramaID(input.Drama.ID) ||
 		input.Drama.Source != "" && canonicalProviderSource(input.Drama.Source) != sourceFromDramaID(cache.job.Drama.ID) {
 		return nativePlan{}, errors.New("预取控制会话不匹配")

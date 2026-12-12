@@ -11,6 +11,20 @@ class PendingPreloadRepository extends FixtureRepository {
   final pending = <Completer<PlaybackPlan?>>[];
   final released = <String>[];
   int cancellations = 0;
+  final routes = <(String, String?)>[];
+  @override
+  Future<PlaybackPlan?> preloadRoute(
+    Drama drama,
+    Episode episode, {
+    required int quality,
+    required bool online,
+    required String route,
+    String? previousSession,
+  }) {
+    routes.add((route, previousSession));
+    return preload(drama, episode, quality: quality, online: online);
+  }
+
   PlaybackPlan? cacheStatus;
   @override
   Future<PlaybackPlan> preloadStatus(Drama drama, PlaybackPlan plan) async =>
@@ -45,6 +59,96 @@ void main() {
     url: 'https://example.test/$session.mp4',
     session: session,
     prefetchedBytes: 4 << 20,
+  );
+
+  testWidgets(
+    'interrupted partial preloads can resume before a stalled route is replaced',
+    (tester) async {
+      var now = DateTime.utc(2026);
+      final repository = PendingPreloadRepository();
+      final preloader = PlaybackPreloader(repository, now: () => now);
+      preloader.prepare(FixtureRepository.free, episode, immediate: true);
+      await tester.pump(const Duration(milliseconds: 1));
+      repository.pending.single.complete(plan('partial'));
+      await tester.pump();
+      repository.cacheStatus = const PlaybackPlan(
+        url: 'https://example.test/partial.mp4',
+        session: 'partial',
+        prefetchedBytes: 512,
+        preloadState: 'retrying',
+      );
+      await tester.pump(const Duration(milliseconds: 251));
+      expect(repository.released, isEmpty);
+      now = now.add(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 6));
+      expect(repository.released, ['partial']);
+      now = now.add(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(repository.routes.last, ('b', null));
+      preloader.dispose();
+    },
+  );
+
+  testWidgets('slow unresolved handoff gives way to foreground playback', (
+    tester,
+  ) async {
+    final repository = PendingPreloadRepository();
+    final preloader = PlaybackPreloader(repository);
+    preloader.prepare(FixtureRepository.free, episode, immediate: true);
+    await tester.pump(const Duration(milliseconds: 1));
+    final taken = preloader.takeWhenReady(FixtureRepository.free, episode);
+    await tester.pump(const Duration(milliseconds: 351));
+    expect(await taken, isNull);
+    repository.pending.single.complete(plan('late'));
+    await tester.pump();
+    expect(repository.released, ['late']);
+    preloader.dispose();
+  });
+
+  testWidgets('failed cache moves to another media session before handoff', (
+    tester,
+  ) async {
+    final repository = PendingPreloadRepository();
+    final preloader = PlaybackPreloader(repository);
+    preloader.prepare(FixtureRepository.free, episode, immediate: true);
+    await tester.pump(const Duration(milliseconds: 1));
+    repository.pending.single.complete(plan('first'));
+    await tester.pump();
+    repository.cacheStatus = const PlaybackPlan(
+      url: 'https://example.test/first.mp4',
+      session: 'first',
+      routeCount: 2,
+      preloadState: 'retrying',
+    );
+    await tester.pump(const Duration(milliseconds: 251));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(repository.routes.last, ('auto', 'first'));
+    expect(preloader.readyPlan, isNull);
+    repository.pending.last.complete(plan('second'));
+    await tester.pump();
+    expect(repository.released, ['first']);
+    expect(preloader.take(FixtureRepository.free, episode)?.session, 'second');
+    preloader.dispose();
+  });
+
+  testWidgets(
+    'failed resolution rotates automatic host without changing settings',
+    (tester) async {
+      var now = DateTime.utc(2026);
+      final repository = PendingPreloadRepository();
+      final preloader = PlaybackPreloader(repository, now: () => now);
+      preloader.prepare(FixtureRepository.free, episode, immediate: true);
+      await tester.pump(const Duration(milliseconds: 1));
+      repository.pending.single.completeError(AppFailure('resolution failed'));
+      await tester.pump();
+      now = now.add(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(repository.routes, [('auto', null), ('b', null)]);
+      expect(repository.hongguoRoute, 'auto');
+      preloader.dispose();
+    },
   );
 
   testWidgets(

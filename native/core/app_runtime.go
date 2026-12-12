@@ -190,6 +190,7 @@ type nativeEngine struct {
 	sourceSaveError  error
 	covers           *nativeCoverCache
 	stream           *nativeStreamServer
+	sessionMu        sync.Mutex
 	playbacks        map[string]nativePlaybackChoice
 	playbackMu       sync.Mutex
 	playbackSequence int64
