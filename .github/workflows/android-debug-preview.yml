@@ -1,0 +1,55 @@
+name: Publish Android debug preview
+
+on:
+  push:
+    branches: [preview/0.1.64-debug]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: stable
+          cache: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36"
+          accept-android-sdk-licenses: true
+      - run: sdkmanager 'ndk;28.2.13676358'
+      - run: flutter pub get --enforce-lockfile
+      - run: python3 scripts/build_native.py --platform android --abi arm64-v8a
+        env:
+          GOSUMDB: sum.golang.org
+          GOPROXY: https://proxy.golang.org,direct
+      - run: flutter build apk --debug --no-pub --split-per-abi --target-platform android-arm64
+      - name: Verify and publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=Guozile-0.1.64-debug-arm64.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" | sed -n '1p' | grep -F "name='com.hongguo.tv.debug' versionCode='109' versionName='0.1.64'"
+          unzip -Z1 "$apk" | grep -Fx 'lib/arm64-v8a/libduanju_core.so'
+          gh release create v0.1.64-debug "$apk" --target "$GITHUB_SHA" \
+            --title '果子乐 0.1.64 Android 调试包' --prerelease --latest=false \
+            --notes 'Android ARM64 调试包，可与正式版并存。用于测试横屏通知和电视 OK 键暂停或继续。'
