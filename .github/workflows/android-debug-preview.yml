@@ -48,7 +48,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk "$apk"
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
           "$tools/apksigner" verify "$apk"
-          "$tools/aapt" dump badging "$apk" | sed -n '1p' | grep -F "name='com.hongguo.tv.debug' versionCode='109' versionName='0.1.64'"
+          "$tools/aapt" dump badging "$apk" | sed -n '1p' | grep -F "name='com.hongguo.tv.debug' versionCode='2109' versionName='0.1.64'"
           unzip -Z1 "$apk" | grep -Fx 'lib/arm64-v8a/libduanju_core.so'
           gh release create v0.1.64-debug "$apk" --target "$GITHUB_SHA" \
             --title '果子乐 0.1.64 Android 调试包' --prerelease --latest=false \
