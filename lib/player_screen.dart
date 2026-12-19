@@ -176,6 +176,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   int _mobileTab = 0;
   bool _autoAdvance = true;
   SystemUiMode? _systemUiMode;
+  bool _mobileControlsVisible = true;
   bool? _brightnessFullscreen;
   Orientation? _lastOrientation;
   bool _closed = false;
@@ -2069,7 +2070,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       final androidPhone =
           _mobile && defaultTargetPlatform == TargetPlatform.android;
-      final mode = fullscreen && !androidPhone
+      final mode = fullscreen && (!androidPhone || !_mobileControlsVisible)
           ? SystemUiMode.immersiveSticky
           : SystemUiMode.edgeToEdge;
       if (_systemUiMode == mode) return;
@@ -4076,6 +4077,12 @@ class _PlayerScreenState extends State<PlayerScreen>
             fullscreen: _showFullscreen,
             showOnPlaybackReady: _showControlsOnPlaybackReady,
             quietEpisodeChange: () => _quietEpisodeChange,
+            onVisibilityChanged: (visible) {
+              if (_mobileControlsVisible != visible) {
+                _mobileControlsVisible = visible;
+                _scheduleSystemUi();
+              }
+            },
             title: _detail.drama.title,
             episodeLabel: episodeProgressLabel(_detail, _index),
             portraitFooter: _portraitWatching ? _mobilePortraitFooter() : null,

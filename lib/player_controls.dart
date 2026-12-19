@@ -60,6 +60,7 @@ class PlayerControls extends StatefulWidget {
     this.topAlignedLandscapeVideo = false,
     this.videoAspectRatio = 9 / 16,
     this.quietEpisodeChange,
+    this.onVisibilityChanged,
     this.onSelectSpeed,
     this.onSelectQuality,
     this.qualities = const [],
@@ -78,6 +79,7 @@ class PlayerControls extends StatefulWidget {
   final bool fullscreen;
   final bool showOnPlaybackReady;
   final bool Function()? quietEpisodeChange;
+  final ValueChanged<bool>? onVisibilityChanged;
   final VoidCallback onFullscreen;
   final VoidCallback onBack;
   final VoidCallback? onPrevious;
@@ -127,6 +129,7 @@ class _PlayerControlsState extends State<PlayerControls> {
   Offset? _doubleTapPosition;
   bool _locked = false;
   bool _choiceMenuOpen = false;
+  bool? _reportedVisibility;
 
   @override
   void initState() {
@@ -368,6 +371,14 @@ class _PlayerControlsState extends State<PlayerControls> {
     final buffered = state.buffer.inMilliseconds / 1000;
     final quiet = widget.quietEpisodeChange?.call() ?? false;
     final visible = _controlsVisible;
+    if (_reportedVisibility != visible) {
+      _reportedVisibility = visible;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _reportedVisibility == visible) {
+          widget.onVisibilityChanged?.call(visible);
+        }
+      });
+    }
     return MouseRegion(
       onHover: (_) => _show(),
       cursor: visible ? SystemMouseCursors.basic : SystemMouseCursors.none,

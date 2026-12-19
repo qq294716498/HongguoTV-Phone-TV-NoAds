@@ -110,7 +110,15 @@ void main() {
                   .fullscreen,
               fullscreen,
             );
-            expect(systemUiModes, ['SystemUiMode.edgeToEdge']);
+            expect(systemUiModes.last, 'SystemUiMode.edgeToEdge');
+            if (fullscreen) {
+              await tester.pump(const Duration(seconds: 5));
+              await settle(tester);
+              expect(systemUiModes.last, 'SystemUiMode.immersiveSticky');
+              await tester.tap(find.byType(PlayerControls));
+              await settle(tester);
+              expect(systemUiModes.last, 'SystemUiMode.edgeToEdge');
+            }
             if (predictive) {
               await gesture(tester, cancel: true);
               expect(find.byType(PlayerScreen), findsOneWidget);
