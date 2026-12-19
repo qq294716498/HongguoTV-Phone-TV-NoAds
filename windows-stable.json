@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "release": {
-    "tag_name": "windows-v0.1.62-107",
+    "tag_name": "windows-v0.1.65-110",
     "draft": false,
     "prerelease": false,
-    "body": "## 本版变化（0.1.62+107）\n\n- 修复红果短剧再次无法播放的问题：接入单集 v5 播放接口（/novel/player/video_model/v1/），移植真实 X-Argus（Simon-128/256 + AES-128-CBC）与 X-Ladon（Speck-128/256）+ X-Gorgon 联合签名，兼容嵌套 video_model 与直接返回 video_list 响应\n- 保留 multi_video_model/player/v1 → 单集 v5 → video_tab（自动双节点超时重试）多级回退\n- 包含 0.1.61 全部改进：Windows 应用内更新安装卡死与残留清理修复、多 GitHub 镜像加速、弹幕字号/密度修复与 UI 优化\n\n## 安装说明\n\n解压后运行 `HongguoTV.exe`。可覆盖旧版本，配置、观看历史与设备身份均保留。\n\n未做代码签名，首次运行如遇 SmartScreen 提示请选择「更多信息 → 仍要运行」。\n\n源码提交：5dfa9971d38a6d177026ca5e23a69fd32009a79d\nCI：https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/actions/runs/46858012729\n校验：SHA256SUMS.txt\n",
+    "body": "## 本版变化（0.1.65+110）\n\n- 降低播放期间定期掉帧与卡顿：观看进度改为每 15 秒增量保存与按系列增量同步、大快照后台 Isolate 编码、移除桌面端 `MediaLibrary` 每 8 秒无条件重载存储、减少站源轮询与禁用弹幕时的无效通知，并复用原生核心工作 Isolate 池\n- 包含 0.1.63–0.1.64 改进：播放会话与剧库写盘分锁、下一集预加载备用线路切换、大剧库压缩保存等\n\n## 安装说明\n\n解压后运行 `HongguoTV.exe`。可覆盖旧版本，配置、观看历史与设备身份均保留。\n\n未做代码签名，未做真实 Windows 实机验收；首次运行如遇 SmartScreen 提示请选择「更多信息 → 仍要运行」。\n\n源码提交：2a94188fa28e87544a267347a12656aeea9012ae\nCI：https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/actions/runs/50474722296\n校验：SHA256SUMS.txt\n",
     "assets": [
       {
-        "name": "HongguoTV-0.1.62-windows-x64.zip",
-        "size": 99357461,
-        "digest": "sha256:60ca16b41d17637161df59a66cd67bb7ad5e190285b1135dfe54e45111fda39e",
+        "name": "HongguoTV-0.1.65-windows-x64.zip",
+        "size": 99373951,
+        "digest": "sha256:d9a3afdb841e8d66dfa24d77b7d31e74f00bc12ab51c46186910aa9d0e43ab8c",
         "state": "uploaded",
-        "browser_download_url": "https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/releases/download/windows-v0.1.62-107/HongguoTV-0.1.62-windows-x64.zip"
+        "browser_download_url": "https://github.com/qq294716498/HongguoTV-Phone-TV-NoAds/releases/download/windows-v0.1.65-110/HongguoTV-0.1.65-windows-x64.zip"
       }
     ]
   }
