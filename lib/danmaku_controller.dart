@@ -123,7 +123,12 @@ class DanmakuController extends ChangeNotifier {
     bool discontinuity = false,
   }) {
     if (_closed) return;
-    final wasVisible = visible, wasMoving = moving;
+    final wasVisible = visible,
+        wasMoving = moving,
+        wasMobileVisible = mobileVisible,
+        wasAtEnd = atEnd,
+        previousForeground = _foreground,
+        previousAvailable = _available;
     final previousRate = rate;
     final nextPosition = position.inMilliseconds.clamp(0, danmakuMaxDurationMs);
     final nextDuration = duration.inMilliseconds;
@@ -186,7 +191,19 @@ class DanmakuController extends ChangeNotifier {
         previousRate != rate) {
       _resetMotion();
     }
-    notifyListeners();
+    if (_enabled &&
+        (visible ||
+            mobileVisible ||
+            wasVisible ||
+            wasMobileVisible ||
+            atEnd ||
+            wasAtEnd ||
+            durationChanged ||
+            jumped ||
+            foreground != previousForeground ||
+            available != previousAvailable)) {
+      notifyListeners();
+    }
     _ensureWindow();
   }
 

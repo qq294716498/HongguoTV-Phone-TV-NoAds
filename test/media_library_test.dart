@@ -404,4 +404,35 @@ void main() {
     skip: available ? false : 'requires ffmpeg and ffprobe',
     timeout: const Timeout(Duration(minutes: 3)),
   );
+
+  test('maybeExport reloads store only when reloadStore is enabled', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = _ReloadCountingStore(await SharedPreferences.getInstance());
+    addTearDown(store.dispose);
+    final repository = FixtureRepository();
+    final automatic = MediaLibrary(repository, store, automaticWorker: true);
+    addTearDown(automatic.dispose);
+    await automatic.maybeExport();
+    expect(store.reloads, 0);
+    final background = MediaLibrary(
+      repository,
+      store,
+      automaticWorker: true,
+      reloadStore: true,
+    );
+    addTearDown(background.dispose);
+    await background.maybeExport();
+    expect(store.reloads, 1);
+  });
+}
+
+class _ReloadCountingStore extends LocalStore {
+  _ReloadCountingStore(super.preferences);
+  int reloads = 0;
+
+  @override
+  Future<void> reload() {
+    reloads++;
+    return Future<void>.value();
+  }
 }

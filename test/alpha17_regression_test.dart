@@ -254,7 +254,9 @@ void main() {
       expect(store.watched(firstSeason.id)?.episode, 2);
       expect(store.watched(firstSeason.id)?.position, 120);
       await platform.seek(const Duration(seconds: 12));
-      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(
+        PlayerScreen.periodicSaveInterval + const Duration(seconds: 1),
+      );
       await frames(tester);
       expect(store.watched(secondSeason.id)?.episode, 1);
       expect(store.watched(secondSeason.id)?.position, 12);

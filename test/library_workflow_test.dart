@@ -278,4 +278,55 @@ void main() {
       expect(batch.added, 2);
     },
   );
+
+  test(
+    'LibraryUpdater skips notifications for unchanged statuses and respects isVisible on idle ticks',
+    () async {
+      final store = await create();
+      final repository = LibraryFeatureRepository();
+      repository.statuses['hongguo'] = repository.finished('hongguo');
+      var visible = false;
+      final updater = LibraryUpdater(
+        repository,
+        store,
+        isVisible: () => visible,
+      );
+      addTearDown(updater.dispose);
+      var notifications = 0;
+      updater.addListener(() => notifications++);
+      await updater.refresh();
+      expect(notifications, 1);
+      await updater.refresh();
+      expect(notifications, 1);
+      repository.statuses['hongguo'] = repository.running('hongguo');
+      await updater.refresh();
+      expect(notifications, 2);
+    },
+  );
+
+  testWidgets('LibraryUpdater idle polling respects isVisible', (tester) async {
+    final store = await create();
+    final repository = _StatusCountingRepository();
+    var visible = false;
+    final updater = LibraryUpdater(repository, store, isVisible: () => visible);
+    updater.startWatching();
+    await tester.pump();
+    final afterStart = repository.statusCalls;
+    await tester.pump(const Duration(seconds: 12));
+    expect(repository.statusCalls, afterStart);
+    visible = true;
+    await tester.pump(const Duration(seconds: 10));
+    expect(repository.statusCalls, greaterThan(afterStart));
+    updater.dispose();
+  });
+}
+
+class _StatusCountingRepository extends LibraryFeatureRepository {
+  int statusCalls = 0;
+
+  @override
+  Future<SourceStatus> sourceStatus(String source) {
+    statusCalls++;
+    return super.sourceStatus(source);
+  }
 }

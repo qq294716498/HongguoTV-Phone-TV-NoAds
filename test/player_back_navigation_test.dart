@@ -170,4 +170,103 @@ void main() {
       );
     }
   }
+
+  testWidgets(
+    'fullscreen video pane stays full size while system bar insets toggle on tap',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      const fullSize = Size(960, 540);
+      const cutoutInsets = FakeViewPadding(
+        left: 44,
+        top: 28,
+        right: 24,
+        bottom: 20,
+      );
+      tester.view.physicalSize = fullSize;
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewPadding = cutoutInsets;
+      tester.view.padding = cutoutInsets;
+      SharedPreferences.setMockInitialValues({});
+      final store = LocalStore(await SharedPreferences.getInstance());
+      final repository = RouteRepository();
+      final platform = ScriptedPlayer();
+      final detail = await repository.detail(FixtureRepository.free);
+      final videoKey = GlobalKey();
+      final systemUiModes = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+          systemUiModes.add(call.arguments);
+        }
+        return null;
+      });
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark,
+            home: PlayerScreen(
+              detail: detail,
+              initialIndex: 0,
+              repository: repository,
+              store: store,
+              playerFactory: () => Player(platformPlayer: platform),
+              videoBuilder: (controls) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  SizedBox.expand(key: videoKey),
+                  controls,
+                ],
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+        platform.videoSize(1920, 1080);
+        await settle(tester);
+        final initialVideo = tester.getRect(find.byKey(videoKey));
+        expect(initialVideo, Offset.zero & fullSize);
+        expect(systemUiModes.last, 'SystemUiMode.edgeToEdge');
+        final visibleHeader = tester.getRect(
+          find.byKey(const ValueKey('player-header-title')),
+        );
+        expect(visibleHeader.left, greaterThanOrEqualTo(cutoutInsets.left));
+        expect(visibleHeader.top, greaterThanOrEqualTo(cutoutInsets.top));
+
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+        expect(systemUiModes.last, 'SystemUiMode.immersiveSticky');
+        tester.view.padding = FakeViewPadding.zero;
+        await settle(tester);
+        expect(tester.getRect(find.byKey(videoKey)), Offset.zero & fullSize);
+
+        await tester.tap(find.byType(PlayerControls));
+        await settle(tester);
+        expect(systemUiModes.last, 'SystemUiMode.edgeToEdge');
+        tester.view.padding = cutoutInsets;
+        await settle(tester);
+        expect(tester.getRect(find.byKey(videoKey)), Offset.zero & fullSize);
+        final backButton = tester.getRect(find.byTooltip('退出全屏').first);
+        expect(backButton.left, greaterThanOrEqualTo(cutoutInsets.left));
+        expect(backButton.top, greaterThanOrEqualTo(cutoutInsets.top));
+        final progress = tester.getRect(
+          find.byKey(const ValueKey('player-progress')),
+        );
+        expect(
+          progress.bottom,
+          lessThanOrEqualTo(fullSize.height - cutoutInsets.bottom),
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settle(tester);
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        store.dispose();
+        tester.view.resetPadding();
+        tester.view.resetViewPadding();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
 }

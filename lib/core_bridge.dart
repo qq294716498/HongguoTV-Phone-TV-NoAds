@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
@@ -25,7 +26,11 @@ typedef _DartRequest = Pointer<Utf8> Function(Pointer<Utf8>);
 typedef _NativeFree = Void Function(Pointer<Utf8>);
 typedef _DartFree = void Function(Pointer<Utf8>);
 
-String _nativeRequest(String body) {
+_DartRequest? _nativeRequestFn;
+_DartFree? _nativeFreeFn;
+
+void _ensureNativeLoaded() {
+  if (_nativeRequestFn != null && _nativeFreeFn != null) return;
   final DynamicLibrary library;
   if (Platform.isAndroid) {
     library = DynamicLibrary.open('libduanju_core.so');
@@ -47,10 +52,16 @@ String _nativeRequest(String body) {
   } else {
     throw UnsupportedError('当前首版支持 Android 手机和 Windows 电脑');
   }
-  final request = library.lookupFunction<_NativeRequest, _DartRequest>(
+  _nativeRequestFn = library.lookupFunction<_NativeRequest, _DartRequest>(
     'DuanjuRequest',
   );
-  final free = library.lookupFunction<_NativeFree, _DartFree>('DuanjuFree');
+  _nativeFreeFn = library.lookupFunction<_NativeFree, _DartFree>('DuanjuFree');
+}
+
+String _nativeRequest(String body) {
+  _ensureNativeLoaded();
+  final request = _nativeRequestFn!;
+  final free = _nativeFreeFn!;
   final input = body.toNativeUtf8();
   Pointer<Utf8> output = nullptr;
   try {
@@ -69,6 +80,204 @@ String _nativeRequest(String body) {
 
 Map<String, dynamic> _decodedNativeRequest(String body) =>
     jsonDecode(_nativeRequest(body)) as Map<String, dynamic>;
+
+void _nativeWorkerEntry(SendPort initPort) {
+  final commands = ReceivePort();
+  initPort.send(commands.sendPort);
+  commands.listen((message) {
+    if (message == null) {
+      commands.close();
+      return;
+    }
+    final request = message as (SendPort, String);
+    final reply = request.$1;
+    try {
+      reply.send((true, _decodedNativeRequest(request.$2)));
+    } catch (error) {
+      reply.send((false, error.toString()));
+    }
+  });
+}
+
+class _NativeWorker {
+  _NativeWorker._({
+    required this.isolate,
+    required this.commands,
+    required this.exitPort,
+    required this.errorPort,
+    required this.onDied,
+  });
+
+  final Isolate isolate;
+  final SendPort commands;
+  final ReceivePort exitPort;
+  final ReceivePort errorPort;
+  final void Function(_NativeWorker worker) onDied;
+  Timer? idleTimer;
+  bool dead = false;
+  void Function(Object error)? _onFailure;
+
+  void _die(Object error) {
+    if (dead) return;
+    dead = true;
+    idleTimer?.cancel();
+    idleTimer = null;
+    exitPort.close();
+    errorPort.close();
+    onDied(this);
+    _onFailure?.call(error);
+    _onFailure = null;
+  }
+
+  static Future<_NativeWorker> spawn(
+    void Function(_NativeWorker worker) onDied, {
+    void Function(SendPort initPort) entryPoint = _nativeWorkerEntry,
+  }) async {
+    final ready = ReceivePort();
+    final exitPort = ReceivePort();
+    final errorPort = ReceivePort();
+    final completer = Completer<SendPort>();
+    _NativeWorker? worker;
+    Object? earlyError;
+
+    void fail(Object error) {
+      if (!completer.isCompleted) {
+        completer.completeError(error);
+      } else if (worker != null) {
+        worker._die(error);
+      } else {
+        earlyError ??= error;
+      }
+    }
+
+    ready.listen((message) {
+      if (!completer.isCompleted && message is SendPort) {
+        completer.complete(message);
+      }
+    });
+    exitPort.listen((_) => fail(StateError('本地核心工作线程已退出')));
+    errorPort.listen((message) => fail(StateError('本地核心工作线程异常: $message')));
+    Isolate? isolate;
+    try {
+      isolate = await Isolate.spawn(
+        entryPoint,
+        ready.sendPort,
+        onExit: exitPort.sendPort,
+        onError: errorPort.sendPort,
+        errorsAreFatal: true,
+      );
+      final commands = await completer.future;
+      if (earlyError != null) throw earlyError!;
+      ready.close();
+      worker = _NativeWorker._(
+        isolate: isolate,
+        commands: commands,
+        exitPort: exitPort,
+        errorPort: errorPort,
+        onDied: onDied,
+      );
+      return worker;
+    } catch (_) {
+      ready.close();
+      exitPort.close();
+      errorPort.close();
+      isolate?.kill(priority: Isolate.immediate);
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> run(String body) {
+    if (dead) return Future.error(StateError('本地核心工作线程不可用'));
+    final reply = ReceivePort();
+    final completer = Completer<Map<String, dynamic>>();
+    _onFailure = (error) {
+      if (!completer.isCompleted) completer.completeError(error);
+    };
+    reply.listen((message) {
+      if (completer.isCompleted) return;
+      final result = message as (bool, Object?);
+      if (result.$1) {
+        completer.complete(result.$2! as Map<String, dynamic>);
+      } else {
+        completer.completeError(StateError(result.$2.toString()));
+      }
+    });
+    commands.send((reply.sendPort, body));
+    return completer.future.whenComplete(() {
+      _onFailure = null;
+      reply.close();
+    });
+  }
+
+  void dispose() {
+    if (dead) return;
+    dead = true;
+    idleTimer?.cancel();
+    idleTimer = null;
+    commands.send(null);
+    exitPort.close();
+    errorPort.close();
+  }
+}
+
+@visibleForTesting
+class NativeWorkerPool {
+  NativeWorkerPool({
+    this.maxIdle = 4,
+    this.idleTtl = const Duration(seconds: 10),
+    void Function(SendPort initPort) entryPoint = _nativeWorkerEntry,
+  }) : _entryPoint = entryPoint;
+
+  static final instance = NativeWorkerPool();
+  final int maxIdle;
+  final Duration idleTtl;
+  final void Function(SendPort initPort) _entryPoint;
+  final _idle = <_NativeWorker>[];
+
+  @visibleForTesting
+  int get idleCount => _idle.length;
+
+  @visibleForTesting
+  void dispose() {
+    final workers = List<_NativeWorker>.of(_idle);
+    _idle.clear();
+    for (final worker in workers) {
+      worker.dispose();
+    }
+  }
+
+  Future<Map<String, dynamic>> run(String body) async {
+    _NativeWorker? worker;
+    while (_idle.isNotEmpty) {
+      final candidate = _idle.removeLast();
+      candidate.idleTimer?.cancel();
+      candidate.idleTimer = null;
+      if (!candidate.dead) {
+        worker = candidate;
+        break;
+      }
+    }
+    worker ??= await _NativeWorker.spawn(_idle.remove, entryPoint: _entryPoint);
+    try {
+      final response = await worker.run(body);
+      if (!worker.dead) {
+        if (_idle.length < maxIdle) {
+          final current = worker;
+          current.idleTimer = Timer(idleTtl, () {
+            if (_idle.remove(current)) current.dispose();
+          });
+          _idle.add(current);
+        } else {
+          worker.dispose();
+        }
+      }
+      return response;
+    } catch (_) {
+      worker.dispose();
+      rethrow;
+    }
+  }
+}
 
 class AppFailure implements Exception {
   AppFailure(this.message, {this.code = '', this.retryAt});
@@ -833,8 +1042,7 @@ class NativeRepository extends AppRepository {
       }
       final body = jsonEncode(input);
       final response =
-          await (_transport?.call(input) ??
-                  Isolate.run(() => _decodedNativeRequest(body)))
+          await (_transport?.call(input) ?? NativeWorkerPool.instance.run(body))
               .timeout(
                 Duration(
                   seconds: action == 'moveDownloads'

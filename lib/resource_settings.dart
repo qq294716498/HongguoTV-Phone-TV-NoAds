@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -49,6 +50,7 @@ class SystemProxyMonitor with WidgetsBindingObserver {
   static SystemProxyMonitor? _current;
   Timer? _timer;
   bool _reading = false;
+  String? _lastSignature;
 
   static void start(Future<void> Function(Map<String, dynamic>) update) {
     if (!Platform.isAndroid && !Platform.isIOS) return;
@@ -71,7 +73,12 @@ class SystemProxyMonitor with WidgetsBindingObserver {
       final result = await const MethodChannel(
         'duanju/device',
       ).invokeMapMethod<String, dynamic>('systemProxy');
-      if (result != null) await update(result);
+      if (result != null) {
+        final signature = jsonEncode(result);
+        if (signature == _lastSignature) return;
+        await update(result);
+        _lastSignature = signature;
+      }
     } catch (_) {
     } finally {
       _reading = false;

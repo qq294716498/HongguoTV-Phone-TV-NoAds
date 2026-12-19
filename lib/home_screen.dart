@@ -497,6 +497,7 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.repository,
       widget.store,
       onCatalogChanged: _catalogUpdated,
+      isVisible: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
     )..addListener(_updateChanged);
     _updater.startWatching();
     widget.store.addListener(_sourcesChanged);

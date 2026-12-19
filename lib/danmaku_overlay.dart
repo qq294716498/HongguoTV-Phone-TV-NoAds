@@ -137,6 +137,7 @@ class DanmakuOverlay extends StatefulWidget {
     this.animationBehavior,
     this.currentVisible = true,
     this.topAlignedLandscapeVideo = false,
+    this.fullscreen = false,
   });
   final DanmakuController controller;
   final double aspectRatio;
@@ -150,6 +151,7 @@ class DanmakuOverlay extends StatefulWidget {
   final AnimationBehavior? animationBehavior;
   final bool currentVisible;
   final bool topAlignedLandscapeVideo;
+  final bool fullscreen;
 
   @override
   State<DanmakuOverlay> createState() => _DanmakuOverlayState();
@@ -414,7 +416,8 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
       (flight) => now - flight.item.timeMs >= flight.lifetimeMs,
     );
     final revision = (controller, controller.dataRevision);
-    if (_realtimeItemsRevision != revision) {
+    final itemsChanged = _realtimeItemsRevision != revision;
+    if (itemsChanged) {
       _realtimeItemsRevision = revision;
       _realtimeItems = {for (final item in controller.items) item.id: item};
     }
@@ -444,14 +447,21 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
       );
     }
     if (_mobile) {
-      final activeIds = _realtimeFlights
-          .map((flight) => flight.item.id)
-          .toSet();
-      if (_mobileTimelineRevision != controller.timelineRevision) {
-        _mobileTimelineRevision = controller.timelineRevision;
-        _realtimeSeen.retainAll(activeIds);
+      final timelineChanged =
+          _mobileTimelineRevision != controller.timelineRevision;
+      if (timelineChanged || itemsChanged) {
+        final activeIds = _realtimeFlights
+            .map((flight) => flight.item.id)
+            .toSet();
+        if (timelineChanged) {
+          _mobileTimelineRevision = controller.timelineRevision;
+          _realtimeSeen.retainAll(activeIds);
+        } else {
+          _realtimeSeen.removeWhere(
+            (id) => !currentItems.containsKey(id) && !activeIds.contains(id),
+          );
+        }
       }
-      _realtimeSeen.retainAll({...currentItems.keys, ...activeIds});
       if (controller.seeking) return;
     }
     for (final item in controller.items) {
@@ -556,10 +566,11 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
             final lifetimeMs = widget.television
                 ? 32000
                 : (danmakuLifetimeMs / danmakuBaselineSpeed).round();
+            final mediaPadding = widget.fullscreen
+                ? MediaQuery.viewPaddingOf(context)
+                : MediaQuery.paddingOf(context);
             final topInset = _mobile
-                ? (height > width
-                      ? MediaQuery.paddingOf(context).top + 8.0
-                      : 64.0)
+                ? (height > width ? mediaPadding.top + 8.0 : 64.0)
                 : widget.television
                 ? 12.0
                 : 8.0;
@@ -573,7 +584,7 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
                     constraints.biggest,
                     aspect,
                     verticalOffset: PortraitVideoPosition.of(context),
-                    padding: MediaQuery.paddingOf(context),
+                    padding: mediaPadding,
                     textScaler: MediaQuery.textScalerOf(context),
                   )
                 : null;
@@ -594,7 +605,7 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
               picture,
               height,
               rowHeight,
-              MediaQuery.paddingOf(context),
+              mediaPadding,
             );
             final regionRatio = widget.television
                 ? (widget.density == DanmakuDensity.sparse ? .18 : .30)

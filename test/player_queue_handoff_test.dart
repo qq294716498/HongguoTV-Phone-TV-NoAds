@@ -604,7 +604,7 @@ void main() {
       expect(harness.repository.active, contains(stage.next.session));
       expect(find.byKey(const ValueKey('tv-control-panel')), findsNothing);
       harness.platform.progress(const Duration(seconds: 3));
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(PlayerScreen.periodicSaveInterval);
       await _pump(tester);
       expect(harness.repository.danmakuSessions, contains(stage.next.session));
       expect(harness.store.history.single.episode, 2);

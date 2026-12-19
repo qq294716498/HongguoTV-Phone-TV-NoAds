@@ -1,6 +1,41 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:shared_preferences/shared_preferences.dart';
+
+const _maxSnapshotBytes = 16 * 1024 * 1024;
+
+int _utf8ByteLength(String text) {
+  final units = text.codeUnits;
+  var bytes = 0;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit < 0x80) {
+      bytes += 1;
+    } else if (unit < 0x800) {
+      bytes += 2;
+    } else if (unit >= 0xD800 &&
+        unit <= 0xDBFF &&
+        i + 1 < units.length &&
+        units[i + 1] >= 0xDC00 &&
+        units[i + 1] <= 0xDFFF) {
+      bytes += 4;
+      i++;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+String _encodeSnapshot(Map<String, Object> values) {
+  final content = jsonEncode({'version': 1, 'values': values});
+  if (content.length * 3 > _maxSnapshotBytes &&
+      _utf8ByteLength(content) > _maxSnapshotBytes) {
+    throw StateError('本地记录超过保存上限，请先导出备份并清理记录');
+  }
+  return content;
+}
 
 class LocalSnapshot {
   LocalSnapshot(this.preferences) {
@@ -105,10 +140,13 @@ class LocalSnapshot {
 
   Future<void> commit(Map<String, Object> values) async {
     if (values.keys.any((key) => !owns(key))) throw StateError('无效的本地配置字段');
-    final content = jsonEncode({'version': 1, 'values': values});
-    if (utf8.encode(content).length > 16 * 1024 * 1024) {
-      throw StateError('本地记录超过保存上限，请先导出备份并清理记录');
+    var estimated = 0;
+    for (final value in values.values) {
+      estimated += value is String ? value.length : 8;
     }
+    final content = estimated > 65536
+        ? await Isolate.run(() => _encodeSnapshot(values))
+        : _encodeSnapshot(values);
     final previous = preferences.get(storageKey);
     try {
       if (!await preferences.setString(storageKey, content)) {

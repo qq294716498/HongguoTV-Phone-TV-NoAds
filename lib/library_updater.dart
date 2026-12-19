@@ -8,12 +8,17 @@ import 'models.dart';
 import 'source_status.dart';
 
 class LibraryUpdater extends ChangeNotifier {
-  LibraryUpdater(this.repository, this.store, {this.onCatalogChanged})
-    : _epoch = store.profileEpoch;
+  LibraryUpdater(
+    this.repository,
+    this.store, {
+    this.onCatalogChanged,
+    this.isVisible,
+  }) : _epoch = store.profileEpoch;
 
   final AppRepository repository;
   final LocalStore store;
   final ValueChanged<String>? onCatalogChanged;
+  final bool Function()? isVisible;
   final int _epoch;
   final _statuses = <String, SourceStatus>{};
   final _errors = <String, String>{};
@@ -40,7 +45,8 @@ class LibraryUpdater extends ChangeNotifier {
     unawaited(refresh());
     _timer = Timer.periodic(const Duration(seconds: 2), (_) {
       _ticks++;
-      if (_statuses.values.any((status) => status.running) || _ticks % 5 == 0) {
+      if (_statuses.values.any((status) => status.running) ||
+          _ticks % 5 == 0 && (isVisible?.call() ?? true)) {
         unawaited(refresh());
       }
     });
@@ -49,6 +55,40 @@ class LibraryUpdater extends ChangeNotifier {
   void _notify() {
     if (_valid) notifyListeners();
   }
+
+  String _statusSignature(SourceStatus status) => [
+    status.source,
+    status.operation,
+    status.stage,
+    status.error,
+    status.storageError,
+    status.count,
+    status.page,
+    status.completed,
+    status.total,
+    status.added,
+    status.unknownVip,
+    status.hasMore,
+    status.running,
+    status.updatedAt?.millisecondsSinceEpoch,
+    status.startedAt?.millisecondsSinceEpoch,
+    status.finishedAt?.millisecondsSinceEpoch,
+    status.retryAt?.millisecondsSinceEpoch,
+    status.health?.checkedAt?.millisecondsSinceEpoch,
+    status.health?.state,
+    status.health?.sample,
+    status.health?.steps.length,
+    if (status.health != null)
+      for (final step in status.health!.steps)
+        '${step.name}:${step.state}:${step.message}:${step.host}:${step.httpStatus}:${step.elapsedMs}:${step.cfRay}',
+    status.signature?.registered,
+    status.signature?.generated,
+    status.signature?.reused,
+    status.signature?.refreshed,
+    status.signature?.generatedAt?.millisecondsSinceEpoch,
+    status.signature?.successAt?.millisecondsSinceEpoch,
+    status.signature?.lastResult,
+  ].join('|');
 
   void _accept(SourceStatus status, {bool submitted = false}) {
     if (!_valid || !store.allowsSource(status.source)) return;
@@ -75,24 +115,34 @@ class LibraryUpdater extends ChangeNotifier {
   Future<void> refresh() async {
     if (_polling || !_valid || !repository.supportsSourceManagement) return;
     _polling = true;
+    var changed = false;
     try {
       for (final source in store.sources) {
         if (!_valid) return;
         final revision = _revisions[source.id] ?? 0;
+        final previousStatus = _statuses[source.id];
+        final previousError = _errors[source.id];
         try {
           final status = await repository.sourceStatus(source.id);
           if (_valid && revision == (_revisions[source.id] ?? 0)) {
+            if (previousStatus == null ||
+                previousError != null ||
+                _statusSignature(previousStatus) != _statusSignature(status)) {
+              changed = true;
+            }
             _accept(status);
           }
         } catch (error) {
           if (_valid && revision == (_revisions[source.id] ?? 0)) {
-            _errors[source.id] = error.toString();
+            final message = error.toString();
+            if (previousError != message) changed = true;
+            _errors[source.id] = message;
           }
         }
       }
     } finally {
       _polling = false;
-      _notify();
+      if (changed) _notify();
     }
   }
 

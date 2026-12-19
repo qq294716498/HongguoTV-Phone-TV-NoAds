@@ -59,13 +59,15 @@ class WatchReminderRuntime extends ChangeNotifier {
   bool get foreground => _foreground;
   Future<void> _pendingWrites = Future<void>.value();
   String? persistenceError;
+  String? _lastSavedProgressJson;
 
-  void _write(Future<void> Function() action) {
+  void _write(Future<void> Function() action, {bool progress = false}) {
     _pendingWrites = _pendingWrites.then((_) async {
       try {
         await action();
         persistenceError = null;
       } catch (_) {
+        if (progress) _lastSavedProgressJson = null;
         persistenceError = '提醒记录未能保存，重启后的累计和提醒状态可能不完整';
         if (!_disposed) notifyListeners();
       }
@@ -90,13 +92,19 @@ class WatchReminderRuntime extends ChangeNotifier {
     final profile = _profile;
     final json = jsonEncode(engine.progress.toJson());
     _lastSave = _now();
-    _write(() => store.saveWatchReminderProgress(profile, json));
+    if (json == _lastSavedProgressJson) return;
+    _lastSavedProgressJson = json;
+    _write(
+      () => store.saveWatchReminderProgress(profile, json),
+      progress: true,
+    );
   }
 
   void _loadProfile() {
     _profile = store.profile.id;
     _epoch = store.profileEpoch;
     _profileLocked = store.locked;
+    _lastSavedProgressJson = null;
     engine = WatchReminderEngine(
       store.watchReminderProgress,
       store.playbackPreferences.reminders,
@@ -220,16 +228,20 @@ class WatchReminderRuntime extends ChangeNotifier {
     } else if (trimmed) {
       notifyListeners();
     }
-    if (_lastSave == null ||
-        now.isBefore(_lastSave!) ||
-        now.difference(_lastSave!) >= const Duration(seconds: 30)) {
-      _saveProgress();
-    }
-    if (_foreground &&
-        (_lastActivity == null ||
-            now.isBefore(_lastActivity!) ||
-            now.difference(_lastActivity!) >= const Duration(seconds: 30))) {
-      _saveActivity();
+    final remindersEnabled =
+        engine.preferences.dailyEnabled || engine.preferences.bedtimeEnabled;
+    if (remindersEnabled) {
+      if (_lastSave == null ||
+          now.isBefore(_lastSave!) ||
+          now.difference(_lastSave!) >= const Duration(seconds: 30)) {
+        _saveProgress();
+      }
+      if (_foreground &&
+          (_lastActivity == null ||
+              now.isBefore(_lastActivity!) ||
+              now.difference(_lastActivity!) >= const Duration(seconds: 30))) {
+        _saveActivity();
+      }
     }
   }
 

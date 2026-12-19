@@ -646,4 +646,26 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('DanmakuController disabled position ticks do not notify listeners', () {
+    final repository = DanmakuFixtureRepository();
+    final controller = DanmakuController(repository)
+      ..setPlan(danmakuPlan)
+      ..setEnabled(false);
+    addTearDown(controller.dispose);
+    var notifications = 0;
+    controller.addListener(() => notifications++);
+    for (var second = 1; second <= 5; second++) {
+      controller.update(
+        position: Duration(milliseconds: second * 300),
+        duration: const Duration(seconds: 120),
+        speed: 1,
+        playing: true,
+        buffering: false,
+        foreground: true,
+        available: true,
+      );
+    }
+    expect(notifications, 0);
+  });
 }

@@ -618,6 +618,7 @@ class LocalStore extends ChangeNotifier {
     bool trackSync = true,
     bool syncUrgent = true,
     Set<String> clearSyncProgress = const {},
+    _WatchSyncInput? watchUpdate,
   }) async {
     final snapshot = _snapshot;
     if (snapshot == null) throw StateError('请先恢复本地配置');
@@ -626,11 +627,13 @@ class LocalStore extends ChangeNotifier {
       values.remove(key);
     }
     values.addAll(changes);
+    LanDocument? syncedDocument;
     if (trackSync && !replace) {
-      _trackLanChanges(
+      syncedDocument = _trackLanChanges(
         values,
         keys: {...changes.keys, ...remove},
         clearProgress: clearSyncProgress,
+        watchUpdate: watchUpdate,
       );
     }
     values.putIfAbsent(
@@ -640,6 +643,7 @@ class LocalStore extends ChangeNotifier {
     values.putIfAbsent('activeProfile', () => _current);
     try {
       await snapshot.commit(values);
+      if (syncedDocument != null) _lanDocumentCache = syncedDocument;
       if (trackSync &&
           !replace &&
           {...changes.keys, ...remove}.any(
@@ -1073,15 +1077,27 @@ class LocalStore extends ChangeNotifier {
       final entries = Map.of(_history)..[entry.drama.id] = current;
       final sorted = entries.values.toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final trimmed = sorted.take(300).toList();
+      final nextHistory = {for (final item in trimmed) item.drama.id: item};
       final following = _followStates[entry.drama.id];
-      final states = Map.of(_followStates);
-      final favorites = Map.of(_favorites);
+      FollowState? updatedState;
+      Drama? updatedFavorite;
+      var followStateChanged = false;
+      var favoriteChanged = false;
       if (following != null) {
-        states[entry.drama.id] = following.afterPlayback(current);
-        favorites[entry.drama.id] = favorites[entry.drama.id]!.merge(
-          current.drama,
-        );
+        updatedState = following.afterPlayback(current);
+        updatedFavorite = _favorites[entry.drama.id]!.merge(current.drama);
+        followStateChanged = !_followStateEquals(following, updatedState);
+        favoriteChanged =
+            jsonEncode(_favorites[entry.drama.id]!.toJson()) !=
+            jsonEncode(updatedFavorite.toJson());
       }
+      final nextFavorites = favoriteChanged
+          ? (Map.of(_favorites)..[entry.drama.id] = updatedFavorite!)
+          : _favorites;
+      final nextStates = followStateChanged
+          ? (Map.of(_followStates)..[entry.drama.id] = updatedState!)
+          : _followStates;
       final changed =
           !quiet ||
           latest == null ||
@@ -1089,24 +1105,43 @@ class LocalStore extends ChangeNotifier {
           latest.episode != current.episode ||
           jsonEncode(latest.drama.toJson()) !=
               jsonEncode(current.drama.toJson()) ||
-          (following != null &&
-              (jsonEncode(following.toJson()) !=
-                      jsonEncode(states[entry.drama.id]!.toJson()) ||
-                  jsonEncode(_favorites[entry.drama.id]!.toJson()) !=
-                      jsonEncode(favorites[entry.drama.id]!.toJson())));
-      await _commit({
-        _key('history'): jsonEncode(
-          sorted.take(300).map((entry) => entry.toJson()).toList(),
-        ),
-        if (following != null) ...{
-          _key('followStates'): _encodeFollowStates(states),
-          _key('favorites'): jsonEncode(
-            favorites.values.map((entry) => entry.toJson()).toList(),
+          favoriteChanged ||
+          followStateChanged;
+      await _commit(
+        {
+          _key('history'): jsonEncode(
+            trimmed.map((entry) => entry.toJson()).toList(),
           ),
+          if (followStateChanged)
+            _key('followStates'): _encodeFollowStates(nextStates),
+          if (favoriteChanged)
+            _key('favorites'): jsonEncode(
+              nextFavorites.values.map((entry) => entry.toJson()).toList(),
+            ),
         },
-      }, syncUrgent: false);
-      _loadLibrary();
-      if (changed) _notify();
+        syncUrgent: false,
+        watchUpdate: _WatchSyncInput(
+          drama: current.drama,
+          previousDrama: previous,
+          favorites: nextFavorites,
+          states: nextStates,
+          history: nextHistory,
+        ),
+      );
+      _history
+        ..clear()
+        ..addAll(nextHistory);
+      if (favoriteChanged) _favorites[entry.drama.id] = updatedFavorite!;
+      if (followStateChanged) _followStates[entry.drama.id] = updatedState!;
+      if (changed) {
+        _notify();
+      } else if (previous == null || nextHistory.length != entries.length) {
+        _invalidateSeries();
+      } else {
+        _seriesWatchCache.clear();
+        _trackedSeriesCache = null;
+        _syncedWatchCache = null;
+      }
     });
   }
 
@@ -1874,3 +1909,41 @@ typedef _LibraryMergeInput = (
   Set<String>,
   bool,
 );
+
+class _WatchSyncInput {
+  const _WatchSyncInput({
+    required this.drama,
+    required this.previousDrama,
+    required this.favorites,
+    required this.states,
+    required this.history,
+  });
+
+  final Drama drama;
+  final Drama? previousDrama;
+  final Map<String, Drama> favorites;
+  final Map<String, FollowState> states;
+  final Map<String, WatchEntry> history;
+}
+
+bool _followStateEquals(FollowState a, FollowState b) {
+  if (a.status != b.status ||
+      a.manuallyWatched != b.manuallyWatched ||
+      a.knownEpisodes != b.knownEpisodes ||
+      a.readEpisodes != b.readEpisodes ||
+      a.seriesSeasons.length != b.seriesSeasons.length) {
+    return false;
+  }
+  for (final entry in a.seriesSeasons.entries) {
+    final other = b.seriesSeasons[entry.key];
+    if (other == null ||
+        entry.value.id != other.id ||
+        entry.value.title != other.title ||
+        entry.value.season != other.season ||
+        entry.value.unit != other.unit ||
+        entry.value.read != other.read) {
+      return false;
+    }
+  }
+  return true;
+}

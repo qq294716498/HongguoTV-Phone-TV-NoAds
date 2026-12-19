@@ -279,13 +279,13 @@ void main() {
           .store;
       var notifications = 0;
       store.addListener(() => notifications++);
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(PlayerScreen.periodicSaveInterval);
       await settleOperations(tester);
       await store.flushPendingWrites();
       expect(store.watched(FixtureRepository.free.id)?.position, 7);
       notifications = 0;
       await player.seek(const Duration(seconds: 12));
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(PlayerScreen.periodicSaveInterval);
       await settleOperations(tester);
       await store.flushPendingWrites();
       expect(store.watched(FixtureRepository.free.id)?.position, 12);

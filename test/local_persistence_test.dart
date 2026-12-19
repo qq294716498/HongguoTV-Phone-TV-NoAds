@@ -452,4 +452,105 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  test(
+    'incremental saveWatch preserves metadata, sync records, skips unchanged writes and rolls back on failure',
+    () async {
+      final (store, platform) = await create();
+      const candidate = Drama(
+        id: 'hongguo:cand',
+        source: 'hongguo',
+        title: '候选剧集',
+      );
+      await store.refreshDramas([candidate]);
+      await store.toggleFavorite(drama);
+      await store.applySeasonCheck(
+        followed: drama,
+        anchor: drama,
+        resolvedAnchor: drama,
+        next: null,
+        complete: true,
+        isCurrent: () => true,
+      );
+      await store.saveWatch(
+        WatchEntry(
+          drama: drama,
+          episode: 1,
+          position: 10,
+          duration: 100,
+          updatedAt: DateTime(2026, 12, 1, 0, 0, 10),
+        ),
+        quiet: true,
+      );
+      await store.saveWatch(
+        WatchEntry(
+          drama: drama,
+          episode: 1,
+          position: 25,
+          duration: 100,
+          updatedAt: DateTime(2026, 12, 1, 0, 0, 25),
+        ),
+        quiet: true,
+      );
+      expect(store.seriesDramasFor(candidate).map((d) => d.id), [candidate.id]);
+      expect(store.hasConfirmedNoNextSeason(drama), isTrue);
+      expect(store.favorites.single.id, drama.id);
+      expect(store.lanDocument.records[drama.id]?.watch?.position, 25);
+      final beforeFailure = platform.snapshots;
+      platform.failure = 'false';
+      await expectLater(
+        store.saveWatch(
+          WatchEntry(
+            drama: drama,
+            episode: 1,
+            position: 40,
+            duration: 100,
+            updatedAt: DateTime(2026, 12, 1, 0, 0, 40),
+          ),
+          quiet: true,
+        ),
+        throwsStateError,
+      );
+      expect(platform.snapshots, beforeFailure + 1);
+      expect(store.watched(drama.id)?.position, 25);
+      expect(store.lanDocument.records[drama.id]?.watch?.position, 25);
+      final restored = await restart(platform);
+      expect(restored.watched(drama.id)?.position, 25);
+      expect(restored.hasConfirmedNoNextSeason(drama), isTrue);
+    },
+  );
+
+  test(
+    'LocalSnapshot encodes large payloads asynchronously and enforces 16 MiB limit',
+    () async {
+      final (store, _) = await create();
+      final snapshot = LocalSnapshot(store.preferences);
+      final largeText = 'a' * 70000;
+      await snapshot.commit({
+        'profiles': jsonEncode([
+          const LocalProfile(id: 'default', name: '管理员', admin: true).toJson(),
+        ]),
+        'activeProfile': 'default',
+        'recentSearches': jsonEncode([largeText]),
+      });
+      expect(jsonDecode(snapshot.getString('recentSearches')!) as List, [
+        largeText,
+      ]);
+      final oversized = '中' * (6 * 1024 * 1024);
+      await expectLater(
+        snapshot.commit({
+          'profiles': jsonEncode([
+            const LocalProfile(
+              id: 'default',
+              name: '管理员',
+              admin: true,
+            ).toJson(),
+          ]),
+          'activeProfile': 'default',
+          'recentSearches': jsonEncode([oversized]),
+        }),
+        throwsStateError,
+      );
+    },
+  );
 }

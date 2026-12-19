@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
@@ -510,9 +511,9 @@ class _PlayerControlsState extends State<PlayerControls> {
                           ),
                         Padding(
                           padding: EdgeInsets.fromLTRB(
-                            8,
+                            _leftChromeInset(),
                             _topChromeInset(),
-                            8,
+                            _rightChromeInset(),
                             _bottomChromeInset(),
                           ),
                           child: Stack(
@@ -552,7 +553,7 @@ class _PlayerControlsState extends State<PlayerControls> {
               if (_locked)
                 Positioned(
                   top: _topChromeInset(),
-                  right: 12,
+                  right: _rightChromeInset() + 4,
                   child: _overlayIconButton(
                     tooltip: '解锁屏幕',
                     icon: Icons.lock_rounded,
@@ -762,11 +763,36 @@ class _PlayerControlsState extends State<PlayerControls> {
     );
   }
 
+  double _leftChromeInset() {
+    if (widget.fullscreen) {
+      return math.max(
+            MediaQuery.paddingOf(context).left,
+            MediaQuery.viewPaddingOf(context).left,
+          ) +
+          8;
+    }
+    return 8;
+  }
+
+  double _rightChromeInset() {
+    if (widget.fullscreen) {
+      return math.max(
+            MediaQuery.paddingOf(context).right,
+            MediaQuery.viewPaddingOf(context).right,
+          ) +
+          8;
+    }
+    return 8;
+  }
+
   double _topChromeInset() {
     if (widget.fullscreen) {
-      final top = MediaQuery.paddingOf(context).top;
+      final top = math.max(
+        MediaQuery.paddingOf(context).top,
+        MediaQuery.viewPaddingOf(context).top,
+      );
       if (top <= 0) return 16;
-      return (top + 16).clamp(40.0, 80.0);
+      return math.max((top + 16).clamp(40.0, 80.0), top + 8);
     }
     if (widget.swipeEnabled) {
       return 10;
@@ -776,7 +802,11 @@ class _PlayerControlsState extends State<PlayerControls> {
 
   double _bottomChromeInset() {
     if (widget.fullscreen) {
-      return (MediaQuery.viewPaddingOf(context).bottom + 24).clamp(64.0, 104.0);
+      final bottom = math.max(
+        MediaQuery.paddingOf(context).bottom,
+        MediaQuery.viewPaddingOf(context).bottom,
+      );
+      return math.max((bottom + 24).clamp(64.0, 104.0), bottom + 12);
     }
     return 0;
   }

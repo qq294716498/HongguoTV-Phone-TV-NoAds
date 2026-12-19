@@ -745,6 +745,99 @@ class LanDocument {
     if (records.length > limit) throw StateError('同步记录已达保存上限，请先整理设备记录');
   }
 
+  bool reconcileWatch({
+    required Drama drama,
+    Drama? previousDrama,
+    required Map<String, Drama> favorites,
+    required Map<String, FollowState> states,
+    required Map<String, WatchEntry> history,
+    required Map<String, WatchEntry> oldHistory,
+  }) {
+    if (!favorites.keys.every(records.containsKey) || records.length > limit) {
+      reconcile(
+        previous: favorites,
+        favorites: favorites,
+        states: states,
+        history: history,
+        oldHistory: oldHistory,
+      );
+      return true;
+    }
+    final keys = {
+      _lanSeriesKey(drama),
+      if (previousDrama != null) _lanSeriesKey(previousDrama),
+    };
+    final affectedIds = <String>[
+      for (final entry in favorites.entries)
+        if (entry.key == drama.id || keys.contains(_lanSeriesKey(entry.value)))
+          entry.key,
+    ];
+    if (affectedIds.isEmpty) return false;
+    Map<String, List<WatchEntry>> filteredGroups(
+      Map<String, WatchEntry> source,
+    ) {
+      final groups = <String, List<WatchEntry>>{};
+      for (final entry in source.values) {
+        final key = _lanSeriesKey(entry.drama);
+        if (keys.contains(key)) {
+          (groups[key] ??= []).add(entry);
+        }
+      }
+      for (final group in groups.values) {
+        group.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      }
+      return groups;
+    }
+
+    final currentGroups = filteredGroups(history);
+    final previousGroups = filteredGroups(oldHistory);
+    var changed = false;
+    for (final id in affectedIds) {
+      final old = records[id]!;
+      final favorite = favorites[id]!;
+      final state = states[id] ?? old.following;
+      var next = LanRecord(
+        drama: lanCompactDrama(favorite),
+        member: old.member,
+        status: old.status,
+        progress: old.progress,
+        known: max(old.known, state.knownEpisodes),
+        read: state.readEpisodes == null && old.read == null
+            ? null
+            : max(old.read ?? 0, state.readEpisodes ?? 0),
+      );
+      final status = {
+        'status': state.status.name,
+        'manual': state.manuallyWatched,
+      };
+      if (lanJSON(status) != lanJSON(old.status.value)) {
+        next = next.withField('status', edit(old.status, status));
+      }
+      final watch = _lanLatest(favorite, currentGroups);
+      final oldWatch = _lanLatest(favorite, previousGroups);
+      final cleared = {...old.clearedProgressIds};
+      if (watch != null) cleared.remove(watch.drama.id);
+      if (watch != null &&
+          lanJSON(lanProgress(watch)) != lanJSON(lanProgress(oldWatch))) {
+        next = next.withField(
+          'progress',
+          edit(old.progress, lanProgress(watch, cleared: cleared)),
+        );
+      }
+      final updated =
+          !identical(next.status, old.status) ||
+          !identical(next.progress, old.progress) ||
+          next.known != old.known ||
+          next.read != old.read ||
+          lanJSON(next.drama.toJson()) != lanJSON(old.drama.toJson());
+      if (updated) {
+        records[id] = next;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   String hashFor(Set<String> sources) {
     final entries =
         records.values

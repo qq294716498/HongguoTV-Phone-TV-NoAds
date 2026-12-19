@@ -44,11 +44,12 @@ extension LocalStoreSync on LocalStore {
     final cached = _lanDocumentCache;
     if (cached != null) return cached.copy();
     final raw = _string(_key('lanRecords'));
-    final document = raw == null
+    final decoded = raw == null ? null : jsonDecode(raw);
+    final document = decoded == null
         ? LanDocument.empty()
-        : LanDocument.fromJson(jsonDecode(raw));
-    if (raw == null ||
-        lanMap(jsonDecode(raw))['schema'] == 1 ||
+        : LanDocument.fromJson(decoded);
+    if (decoded == null ||
+        lanMap(decoded)['schema'] == 1 ||
         document.records.values.any(
           (record) =>
               !record.progress.conflict &&
@@ -88,10 +89,11 @@ extension LocalStoreSync on LocalStore {
     });
   }
 
-  void _trackLanChanges(
+  LanDocument? _trackLanChanges(
     Map<String, Object> values, {
     required Set<String> keys,
     Set<String> clearProgress = const {},
+    _WatchSyncInput? watchUpdate,
   }) {
     if (locked ||
         !keys.any(
@@ -100,9 +102,27 @@ extension LocalStoreSync on LocalStore {
               key == _key('history') ||
               key == _key('followStates'),
         )) {
-      return;
+      return null;
     }
+    final canIncremental =
+        watchUpdate != null &&
+        clearProgress.isEmpty &&
+        _lanDocumentCache != null;
     final document = lanDocument;
+    if (canIncremental) {
+      final updated = document.reconcileWatch(
+        drama: watchUpdate.drama,
+        previousDrama: watchUpdate.previousDrama,
+        favorites: watchUpdate.favorites,
+        states: watchUpdate.states,
+        history: watchUpdate.history,
+        oldHistory: _history,
+      );
+      if (updated) {
+        values[_key('lanRecords')] = jsonEncode(document.toJson());
+      }
+      return document;
+    }
     final favorites = <String, Drama>{};
     final history = <String, WatchEntry>{};
     final states = <String, FollowState>{};
@@ -131,6 +151,7 @@ extension LocalStoreSync on LocalStore {
       clearProgress: clearProgress,
     );
     values[_key('lanRecords')] = jsonEncode(document.toJson());
+    return document;
   }
 
   Map<String, dynamic>? lanReceipt(String operation) {

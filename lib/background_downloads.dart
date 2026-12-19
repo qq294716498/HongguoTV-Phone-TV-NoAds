@@ -76,6 +76,7 @@ class DownloadTaskHandler extends TaskHandler {
       repository,
       LocalStore(await SharedPreferences.getInstance()),
       automaticWorker: true,
+      reloadStore: true,
     );
     await _update();
   }

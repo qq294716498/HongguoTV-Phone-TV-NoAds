@@ -93,6 +93,7 @@ class PlayerScreen extends StatefulWidget {
   final PlaybackQueueDriver? Function(Player)? queueDriverFactory;
   @visibleForTesting
   final Widget Function(Widget controls)? videoBuilder;
+  static const periodicSaveInterval = Duration(seconds: 15);
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
@@ -590,7 +591,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }),
     );
     _saveTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      PlayerScreen.periodicSaveInterval,
       (_) => _saveProgress(quiet: true),
     );
     _healthTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -3925,11 +3926,10 @@ class _PlayerScreenState extends State<PlayerScreen>
             body: pictureInPicture
                 ? _videoPane(context)
                 : SafeArea(
-                    top: !_television && (fullscreen || _mobile),
-                    bottom:
-                        !fullscreen ||
-                        _mobile &&
-                            defaultTargetPlatform == TargetPlatform.android,
+                    left: !fullscreen,
+                    top: !fullscreen && !_television && _mobile,
+                    right: !fullscreen,
+                    bottom: !fullscreen,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final desktop = constraints.maxWidth >= 840;
@@ -4190,6 +4190,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             controller: _danmaku,
             currentVisible: !_hasRetainedFrame,
             topAlignedLandscapeVideo: topAlignedLandscapeVideo,
+            fullscreen: _showFullscreen,
             animationBehavior: AppLayout.isTelevisionDevice(context)
                 ? AnimationBehavior.preserve
                 : AnimationBehavior.normal,

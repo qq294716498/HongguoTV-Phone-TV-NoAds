@@ -296,4 +296,42 @@ void main() {
       }
     },
   );
+
+  test(
+    'disabled reminders skip periodic writes while still accumulating watch time for flush',
+    () async {
+      runtime.dispose();
+      await runtime.flush();
+      await store.setPlaybackPreferences(const PlaybackPreferences());
+      var writes = 0;
+      final before = store.preferences.getString(
+        WatchReminderRuntime.activityKey,
+      );
+      store.addListener(() => writes++);
+      runtime = WatchReminderRuntime(
+        store,
+        now: () => now,
+        elapsed: () => elapsed,
+        startTimer: false,
+      );
+      await runtime.flush();
+      final baselineActivity = store.preferences.getString(
+        WatchReminderRuntime.activityKey,
+      );
+      final baselineSnapshot = store.preferences.getString('localSnapshot.v1');
+      runtime.setPlayback(owner, watching: true, canShow: true);
+      advance(const Duration(seconds: 60));
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        store.preferences.getString(WatchReminderRuntime.activityKey),
+        baselineActivity,
+      );
+      expect(store.preferences.getString('localSnapshot.v1'), baselineSnapshot);
+      expect(runtime.engine.progress.watchedMs, 60000);
+      await runtime.flush();
+      expect(store.watchReminderProgress.watchedMs, 60000);
+      expect(before, isNotNull);
+      expect(writes, 0);
+    },
+  );
 }

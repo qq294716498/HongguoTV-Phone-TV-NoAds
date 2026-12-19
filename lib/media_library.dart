@@ -127,6 +127,7 @@ class MediaLibrary extends ChangeNotifier {
     this.store, {
     MediaExecutor? executor,
     this.automaticWorker = false,
+    this.reloadStore = false,
   }) : executor = executor ?? FFmpegExecutor() {
     _observedEpoch = store.profileEpoch;
     store.addListener(_accessChanged);
@@ -135,6 +136,7 @@ class MediaLibrary extends ChangeNotifier {
   final LocalStore store;
   final MediaExecutor executor;
   final bool automaticWorker;
+  final bool reloadStore;
   static MediaLibrary? current;
   MergeQueue? _merges;
   MergeQueue get merges => _merges ??= MergeQueue(this);
@@ -537,7 +539,7 @@ class MediaLibrary extends ChangeNotifier {
     }
     _checking = true;
     try {
-      if (automaticWorker) await store.reload();
+      if (reloadStore) await store.reload();
       if (!store.autoExport) return;
       final jobs = await repository.downloads();
       if (!jobs.any((job) => job.completed)) return;
