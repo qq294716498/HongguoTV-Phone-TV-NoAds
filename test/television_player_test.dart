@@ -253,9 +253,11 @@ void main() {
       await settle(tester);
       expect(find.byKey(const ValueKey('tv-play-pause')), findsNothing);
       await press(tester, LogicalKeyboardKey.select);
+      expect(player.state.playing, isFalse);
+      expect(find.byKey(const ValueKey('tv-play-pause')), findsNothing);
+      await press(tester, LogicalKeyboardKey.enter);
       expect(player.state.playing, isTrue);
-      await tester.pump(const Duration(seconds: 6));
-      await settle(tester);
+      expect(find.byKey(const ValueKey('tv-play-pause')), findsNothing);
       await press(tester, LogicalKeyboardKey.arrowRight);
       expect(player.state.position, const Duration(seconds: 22));
       await press(tester, LogicalKeyboardKey.arrowLeft);

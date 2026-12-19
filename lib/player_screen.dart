@@ -175,7 +175,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _panelOpen = false;
   int _mobileTab = 0;
   bool _autoAdvance = true;
-  bool? _systemFullscreen;
+  SystemUiMode? _systemUiMode;
   bool? _brightnessFullscreen;
   Orientation? _lastOrientation;
   bool _closed = false;
@@ -2067,13 +2067,14 @@ class _PlayerScreenState extends State<PlayerScreen>
           }),
         );
       }
-      if (_systemFullscreen == fullscreen) return;
-      _systemFullscreen = fullscreen;
-      unawaited(
-        SystemChrome.setEnabledSystemUIMode(
-          fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-        ),
-      );
+      final androidPhone =
+          _mobile && defaultTargetPlatform == TargetPlatform.android;
+      final mode = fullscreen && !androidPhone
+          ? SystemUiMode.immersiveSticky
+          : SystemUiMode.edgeToEdge;
+      if (_systemUiMode == mode) return;
+      _systemUiMode = mode;
+      unawaited(SystemChrome.setEnabledSystemUIMode(mode));
     });
   }
 
@@ -3924,7 +3925,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ? _videoPane(context)
                 : SafeArea(
                     top: !_television && (fullscreen || _mobile),
-                    bottom: !fullscreen,
+                    bottom:
+                        !fullscreen ||
+                        _mobile &&
+                            defaultTargetPlatform == TargetPlatform.android,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final desktop = constraints.maxWidth >= 840;

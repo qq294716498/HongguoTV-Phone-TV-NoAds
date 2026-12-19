@@ -155,7 +155,7 @@ void main() {
       await fixture.player.pause();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('tv-control-panel')), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('tv-control-panel')), findsOneWidget);
       expect(fixture.player.state.playing, false);

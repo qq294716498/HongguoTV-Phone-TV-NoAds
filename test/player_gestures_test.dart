@@ -658,7 +658,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(const ValueKey('tv-play-pause')), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       expect(platform.state.playing, isFalse);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-player-play');

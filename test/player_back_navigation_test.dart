@@ -64,6 +64,16 @@ void main() {
           final repository = RouteRepository();
           final platform = ScriptedPlayer();
           final detail = await repository.detail(FixtureRepository.free);
+          final systemUiModes = <Object?>[];
+          final messenger = tester.binding.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(SystemChannels.platform, (
+            call,
+          ) async {
+            if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+              systemUiModes.add(call.arguments);
+            }
+            return null;
+          });
           try {
             await tester.pumpWidget(
               MaterialApp(
@@ -100,6 +110,7 @@ void main() {
                   .fullscreen,
               fullscreen,
             );
+            expect(systemUiModes, ['SystemUiMode.edgeToEdge']);
             if (predictive) {
               await gesture(tester, cancel: true);
               expect(find.byType(PlayerScreen), findsOneWidget);
@@ -141,6 +152,7 @@ void main() {
           } finally {
             await tester.pumpWidget(const SizedBox.shrink());
             await settle(tester);
+            messenger.setMockMethodCallHandler(SystemChannels.platform, null);
             store.dispose();
             tester.view.resetPhysicalSize();
             tester.view.resetDevicePixelRatio();

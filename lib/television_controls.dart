@@ -227,10 +227,10 @@ class TelevisionControlsState extends State<TelevisionControls>
     return true;
   }
 
-  void _togglePlayback() {
+  void _togglePlayback({bool showControls = true}) {
     _commitSeek();
     widget.onTogglePlayback();
-    _show();
+    if (showControls) _show();
   }
 
   void _scheduleHide() {
@@ -385,7 +385,7 @@ class TelevisionControlsState extends State<TelevisionControls>
           LogicalKeyboardKey.numpadEnter,
           LogicalKeyboardKey.gameButtonA,
         ].contains(key)) {
-      if (event is KeyDownEvent) _show();
+      if (event is KeyDownEvent) _togglePlayback(showControls: false);
     } else {
       return KeyEventResult.ignored;
     }
