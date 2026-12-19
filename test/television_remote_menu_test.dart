@@ -88,7 +88,13 @@ void main() {
       expect(find.byKey(const ValueKey('tv-control-panel')), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
+      expect(player.state.playing, true);
+      expect(find.byKey(const ValueKey('tv-control-panel')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
       expect(player.state.playing, false);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
       expect(
         tester.getSize(find.byKey(const ValueKey('tv-control-panel'))).height,
         lessThan(190),
